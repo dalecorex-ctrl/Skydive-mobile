@@ -22,6 +22,16 @@ export function issueApproval(payload, secret, now = Date.now()) {
   const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
   return body + "." + sig;
 }
+const consumedApprovals = new Map();
+export function consumeApproval(token, secret, now = Date.now()) {
+  const payload = verifyApproval(token, secret, now);
+  if (!payload) return null;
+  for (const [key, expiry] of consumedApprovals) if (expiry < now) consumedApprovals.delete(key);
+  const digest = crypto.createHash("sha256").update(token).digest("hex");
+  if (consumedApprovals.has(digest) || consumedApprovals.size >= 10000) return null;
+  consumedApprovals.set(digest, payload.exp);
+  return payload;
+}
 export function verifyApproval(token, secret, now = Date.now()) {
   if (typeof token !== "string" || token.length > 8192) return null;
   const [body, sig, extra] = token.split(".");
@@ -82,6 +92,11 @@ async function listTools(server) {
 async function executeTool(server, name, args) {
   return withMcp(server, async (session) => (await mcpRequest(server, "tools/call", { name, arguments: args || {} }, session)).result);
 }
+function canonicalJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  return JSON.stringify(value);
+}
 function serverById(id) {
   const found = getServers().find((s) => s.id === id);
   if (!found) throw Object.assign(new Error("Unknown MCP server id"), { status: 404 });
@@ -122,7 +137,7 @@ export function createServer() {
     if (origin && origins.has(origin)) { res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "Origin"); }
     if (req.method === "OPTIONS") { res.writeHead(204, { "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type" }); return res.end(); }
     if (req.url === "/health" && req.method === "GET") return json(res, 200, { ok: true, service: "skydive-agent-backend", version: "0.1.0" });
-    const client = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+    const client = String(req.socket.remoteAddress || "unknown");
     const now = Date.now(); const bucket = rate.get(client) || { start: now, count: 0 };
     if (now - bucket.start >= 60_000) { bucket.start = now; bucket.count = 0; }
     bucket.count++; rate.set(client, bucket);
@@ -151,9 +166,9 @@ export function createServer() {
         return json(res, 200, { type: "approval_required", serverId: server.id, toolName: tool.name, description: tool.description || "", arguments: args, approvalToken });
       }
       if (req.url === "/v1/execute") {
-        const approval = verifyApproval(body.approvalToken, approvalSecret);
+        const approval = consumeApproval(body.approvalToken, approvalSecret);
         if (!approval || approval.serverId !== body.serverId || approval.toolName !== body.toolName ||
-            JSON.stringify(approval.arguments) !== JSON.stringify(body.arguments || {}))
+            canonicalJson(approval.arguments) !== canonicalJson(body.arguments || {}))
           return json(res, 403, { error: "Missing, expired, or mismatched approval token. Plan again and approve the exact action." });
         const server = serverById(approval.serverId);
         const tools = await listTools(server);
