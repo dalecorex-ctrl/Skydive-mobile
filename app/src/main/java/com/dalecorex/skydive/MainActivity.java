@@ -191,13 +191,56 @@ public class MainActivity extends Activity {
     }
 
     private void runTool(String name, JSONObject args) {
+        cancelRequested = false;
+        requestRunning = true;
+        activeToolName = name;
+        TaskHistory.add(this, name, "RUNNING", "Approved by user");
         appendLog("Running approved tool: " + name);
         executor.execute(() -> {
             try {
                 JSONObject result = mcp.callTool(name, args);
-                runOnUiThread(() -> { appendLog("Tool result (" + name + "):\n" + result); speakResult("Tool completed: " + name); });
-            } catch (Exception error) { runOnUiThread(() -> appendLog("Tool failed: " + error.getMessage())); }
+                TaskHistory.add(this, name, "COMPLETED", "Tool returned successfully");
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    appendLog("Tool result (" + name + "):\\n" + result);
+                    speakResult("Tool completed: " + name);
+                });
+            } catch (Exception error) {
+                boolean cancelled = cancelRequested;
+                TaskHistory.add(this, name, cancelled ? "CANCELLED" : "FAILED",
+                        cancelled ? "Client request interrupted; remote server work may continue." : error.getMessage());
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    appendLog((cancelled ? "Cancellation requested for " : "Tool failed: ") + name
+                            + (error.getMessage() == null ? "" : " — " + error.getMessage()));
+                });
+            } finally {
+                requestRunning = false;
+                activeToolName = "";
+            }
         });
+    }
+
+    private void cancelCurrentRequest() {
+        if (!requestRunning) {
+            appendLog("There is no active tool request to cancel.");
+            return;
+        }
+        cancelRequested = true;
+        mcp.cancelActiveRequest();
+        appendLog("Cancellation sent to the Android HTTP request. The remote MCP server may still finish its operation.");
+    }
+
+    private void showHistory() {
+        new AlertDialog.Builder(this)
+                .setTitle("Saved task history")
+                .setMessage(TaskHistory.format(this))
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Clear history", (dialog, which) -> {
+                    getSharedPreferences("skydive_task_history", MODE_PRIVATE).edit().clear().apply();
+                    appendLog("Local task history cleared.");
+                })
+                .show();
     }
 
     private void setStatus(String value, boolean connected) {
