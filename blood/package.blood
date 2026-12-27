@@ -1,0 +1,6 @@
+Package {
+    name: "skydive_core"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["skydive_*"] }
+}
