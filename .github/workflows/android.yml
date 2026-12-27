@@ -32,7 +32,16 @@ jobs:
         with:
           packages: platform-tools
       - name: Install SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Install pinned Blood compiler
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build and test Blood Android ARM64 core
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: ./scripts/build-blood-android.sh
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Upload debug APK
