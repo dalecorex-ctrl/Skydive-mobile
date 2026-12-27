@@ -72,3 +72,7 @@ This is a cache of teacher-generated answer text, not a transformer KV cache, no
 The separate `feature/blood-native-core` branch starts an incremental migration to the Blood programming language. It adds an isolated Blood package, a first exported native validation function, and an Android ARM64 shared-library build script. The existing Java Android app and Node.js backend remain unchanged as the functional baseline.
 
 See [docs/BLOOD_MIGRATION.md](docs/BLOOD_MIGRATION.md) for platform constraints, build instructions, migration stages, and acceptance gates. This scaffold is not yet wired into the APK; the Blood compiler/NDK build, JNI bridge, and on-device tests remain to be completed.
+
+## Blood-native core (experimental)
+
+The separate `feature/blood-native-core` branch now includes an optional JNI bridge for the first Blood-native function: teacher-question validation. Run `./scripts/build-blood-android.sh` with the Blood compiler and Android NDK API 28+ installed to build and stage the ARM64 Blood and JNI shared libraries before assembling the APK. Without those generated libraries, the app uses its Java fallback. Android API 26–27 always use the fallback. See [docs/BLOOD_MIGRATION.md](docs/BLOOD_MIGRATION.md).
