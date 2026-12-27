@@ -34,6 +34,9 @@ public class MainActivity extends Activity {
     private TextView statusText, logText;
     private TextToSpeech tts;
     private boolean ttsReady;
+    private volatile boolean cancelRequested;
+    private volatile boolean requestRunning;
+    private volatile String activeToolName = "";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -91,6 +94,12 @@ public class MainActivity extends Activity {
         Button execute = button("REVIEW & RUN TOOL");
         page.addView(execute);
         execute.setOnClickListener(v -> confirmAndRun());
+        Button cancel = button("CANCEL CURRENT TOOL REQUEST");
+        page.addView(cancel);
+        cancel.setOnClickListener(v -> cancelCurrentRequest());
+        Button history = button("VIEW SAVED TASK HISTORY");
+        page.addView(history);
+        history.setOnClickListener(v -> showHistory());
 
         page.addView(space(20));
         page.addView(label("ACTIVITY"));
