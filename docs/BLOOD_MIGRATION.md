@@ -48,7 +48,7 @@ Remove Java/Node implementations only after parity tests, device tests, migratio
 
 ## Build the Blood core and JNI bridge
 
-Install the upstream Blood compiler following its official instructions and Android NDK API 28+, then run:
+The repository CI pins Blood compiler v0.0.25 and Android NDK 27.2.12479018 (which provides Android API 28+). For a local build, use the same versions where possible. Install the upstream Blood compiler following its official instructions and Android NDK API 28+, then run:
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_NDK_HOME"
@@ -68,4 +68,4 @@ The script emits the Blood ARM64 shared library and generated C header under `bu
 
 ## Current status
 
-Stage 1 source scaffold is committed: Java adapter, JNI C bridge, Gradle packaging path, and optional build script are present. The first validation call is wired to use Blood when the native libraries are available. The native cross-build and APK packaging have not yet been verified, and no device test has been performed. The existing Java fallback remains the functional baseline.
+Stage 1 source scaffold is committed: Java adapter, JNI C bridge, Gradle packaging path, and optional build script are present. The first validation call is wired to use Blood when the native libraries are available. The CI workflow now installs the pinned Blood compiler and NDK, runs the Blood checks/tests and JNI cross-build, then assembles the APK. The latest run is pending; a successful source commit alone is not proof of a successful build. No device test has been performed. The existing Java fallback remains the functional baseline.
