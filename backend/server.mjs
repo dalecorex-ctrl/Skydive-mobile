@@ -132,7 +132,8 @@ export function validateTeacherQuestion(value) {
 }
 async function generateTeacherAnswer(question) {
   if (!process.env.OPENAI_API_KEY) throw Object.assign(new Error("Teacher model is not configured on the backend."), { status: 503 });
-  const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\\/$/, "");
+  const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+  const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
   const model = process.env.TEACHER_MODEL || process.env.OPENAI_MODEL || "gpt-4.1-mini";
   const response = await fetch(base + "/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(60_000),
