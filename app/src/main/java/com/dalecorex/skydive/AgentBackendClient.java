@@ -20,6 +20,12 @@ public final class AgentBackendClient {
         if (bearerToken == null || bearerToken.length() < 32) throw new IllegalArgumentException("Backend API token must contain at least 32 characters.");
     }
 
+    public JSONObject teach(String question) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("question", question);
+        return post("/v1/teach", body);
+    }
+
     public JSONObject plan(String serverId, String instruction) throws Exception {
         JSONObject body = new JSONObject();
         body.put("serverId", serverId);
