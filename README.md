@@ -66,3 +66,9 @@ Run `cd backend && npm test` with Node.js 20+. The GitHub Actions workflow runs 
 Use **ASK SKYDIVE — OFFLINE CACHE FIRST**. SkyDive first searches previously generated teacher answers on the device. If no sufficiently similar question is cached, it asks the configured teacher backend while online and saves eligible answers for later offline use. The cache holds up to 300 answers for 180 days. **VIEW / CLEAR OFFLINE ANSWER CACHE** shows stored questions and reuse counts or clears the cache.
 
 This is a cache of teacher-generated answer text, not a transformer KV cache, not a local LLM, and not a semantic embedding database. Matching uses normalized text and token overlap, so it can miss paraphrases. Cached answers may become outdated; check current sources for changing facts. Cached text is never treated as an instruction to execute MCP tools. The cache is private to this app installation and is not synced.
+
+## Blood-native migration (in progress)
+
+The separate `feature/blood-native-core` branch starts an incremental migration to the Blood programming language. It adds an isolated Blood package, a first exported native validation function, and an Android ARM64 shared-library build script. The existing Java Android app and Node.js backend remain unchanged as the functional baseline.
+
+See [docs/BLOOD_MIGRATION.md](docs/BLOOD_MIGRATION.md) for platform constraints, build instructions, migration stages, and acceptance gates. This scaffold is not yet wired into the APK; the Blood compiler/NDK build, JNI bridge, and on-device tests remain to be completed.
