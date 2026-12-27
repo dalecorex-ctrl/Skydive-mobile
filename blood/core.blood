@@ -6,11 +6,11 @@ namespace skydive_core;
 /// Returns 1 for a non-empty, non-whitespace UTF-8 byte slice up to 4,000 bytes.
 @export("skydive_validate_question")
 pub fn validate_question(question: [u8]) -> u8 {
-    if question.len == 0 || question.len > 4000 {
+    if question.len() == 0 || question.len() > 4000 {
         return 0u8
     }
 
-    for i in 0..question.len {
+    for i in 0..question.len() {
         let byte = question[i]
         if byte != ' ' && byte != '\n' && byte != '\r' && byte != '\t' {
             return 1u8
