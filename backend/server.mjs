@@ -125,6 +125,11 @@ async function askModel(instruction, tools) {
   if (!response.ok) throw new Error("AI provider returned HTTP " + response.status + ": " + (data.error?.message || "request failed"));
   return data.choices?.[0]?.message || {};
 }
+export function validateTeacherQuestion(value) {
+  const question = String(value || "").trim();
+  if (!question || question.length > 4000) throw Object.assign(new Error("question must be 1–4000 characters"), { status: 400 });
+  return question;
+}
 async function generateTeacherAnswer(question) {
   if (!process.env.OPENAI_API_KEY) throw Object.assign(new Error("Teacher model is not configured on the backend."), { status: 503 });
   const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\\/$/, "");
@@ -170,8 +175,7 @@ export function createServer() {
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
       const body = await readBody(req);
       if (req.url === "/v1/teach") {
-        const question = String(body.question || "").trim();
-        if (!question || question.length > 4000) return json(res, 400, { error: "question must be 1–4000 characters" });
+        const question = validateTeacherQuestion(body.question);
         const generated = await generateTeacherAnswer(question);
         return json(res, 200, { answer: generated.answer, model: generated.model, generatedAt: new Date().toISOString() });
       }
