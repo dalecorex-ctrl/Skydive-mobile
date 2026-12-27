@@ -1,0 +1,26 @@
+# SkyDive Agent Backend
+
+Node.js 20+ reference service. It keeps the model provider key and MCP server credentials off the Android device.
+
+## Configure
+
+1. Copy `.env.example` to `.env` and populate secrets in your server's secret manager (do not commit `.env`).
+2. Set `SKYDIVE_API_TOKEN` and `SKYDIVE_APPROVAL_SECRET` to different random values of at least 32 characters.
+3. Set `OPENAI_API_KEY`, model, and the MCP server allowlist. Each configured endpoint must use HTTPS.
+4. Run behind a TLS reverse proxy. Bind to loopback unless your deployment platform provides a private network.
+5. Run `npm test`, then `npm start`.
+
+## API
+
+All routes except `GET /health` require `Authorization: Bearer <SKYDIVE_API_TOKEN>`.
+
+- `GET /health`: liveness only.
+- `POST /v1/servers`: returns configured server IDs.
+- `POST /v1/plan`: body `{"serverId":"primary","instruction":"..."}`. The model may return a plain message or one proposed MCP tool call. A tool call returns a five-minute, HMAC-signed approval token. Nothing executes during planning.
+- `POST /v1/execute`: requires the exact `serverId`, `toolName`, `arguments`, and `approvalToken` returned by planning. The backend rechecks that the tool still exists before calling it.
+
+## Security boundaries
+
+The approval token binds the exact proposed action and expires after five minutes. It is not a replacement for per-user identity, account isolation, device pairing, or production authorization. This first backend is single-tenant and uses one bearer API token; do not expose it as a public multi-user service. Put it behind authenticated infrastructure before production use. Add persistent audit storage, token rotation, tenant-scoped accounts, and per-user quotas before multi-user deployment.
+
+The MCP integration currently supports Streamable HTTP over HTTPS and one tool action per plan. It does not implement multi-step autonomous loops, resumable jobs, worker pairing, browser automation, screenshots, or guaranteed remote cancellation. Tool results are returned to the caller and should be treated as untrusted data.
