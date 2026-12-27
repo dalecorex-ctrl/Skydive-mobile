@@ -17,6 +17,13 @@ public final class McpClient {
     private String endpoint;
     private String sessionId;
     private String protocolVersion = "2025-03-26";
+    private volatile HttpURLConnection activeConnection;
+
+    /** Best-effort cancellation of the current HTTP request. */
+    public void cancelActiveRequest() {
+        HttpURLConnection connection = activeConnection;
+        if (connection != null) connection.disconnect();
+    }
 
     public JSONObject connect(String url) throws Exception {
         URI uri = URI.create(url.trim());
@@ -88,6 +95,7 @@ public final class McpClient {
         connection.setRequestProperty("Accept", "application/json, text/event-stream");
         connection.setRequestProperty("MCP-Protocol-Version", protocolVersion);
         if (sessionId != null) connection.setRequestProperty("MCP-Session-Id", sessionId);
+        activeConnection = connection;
         try {
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(bytes.length);
@@ -100,7 +108,10 @@ public final class McpClient {
             if (status < 200 || status >= 300) throw new Exception("MCP HTTP " + status + ": " + responseText);
             if (!expectResponse || responseText.trim().isEmpty()) return null;
             return parseJsonOrSse(responseText);
-        } finally { connection.disconnect(); }
+        } finally {
+            connection.disconnect();
+            if (activeConnection == connection) activeConnection = null;
+        }
     }
 
     private JSONObject parseJsonOrSse(String text) throws Exception {
