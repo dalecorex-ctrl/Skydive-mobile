@@ -28,10 +28,8 @@ public final class McpClient {
     public JSONObject connect(String url) throws Exception {
         URI uri = URI.create(url.trim());
         String scheme = uri.getScheme();
-        if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http")))
-            throw new IllegalArgumentException("Use an HTTPS MCP endpoint.");
-        if ("http".equalsIgnoreCase(scheme) && !("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost())))
-            throw new IllegalArgumentException("Remote MCP connections must use HTTPS.");
+        if (scheme == null || !scheme.equalsIgnoreCase("https"))
+            throw new IllegalArgumentException("MCP endpoints must use HTTPS.");
         endpoint = uri.toString();
         sessionId = null;
 
