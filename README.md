@@ -13,6 +13,9 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 - MCP endpoint preference stored locally; no API keys or bearer tokens are persisted.
 - HTTPS enforced for every MCP endpoint.
 - Activity output displayed in the current app session.
+- Optional SkyDive AI backend connection from the Android UI.
+- Voice/text instruction planning through a server-side model provider.
+- Signed, expiring approval token required before the backend executes an AI-proposed MCP tool call..
 
 ## Build
 
@@ -35,12 +38,23 @@ APK: app/build/outputs/apk/debug/app-debug.apk
 
 The cancel control disconnects the active Android HTTP connection. This is best-effort client-side cancellation only. It cannot guarantee that the remote MCP server stopped work after receiving the request. A server-side cancellation protocol and durable task orchestration are not implemented.
 
+## AI backend
+
+A reference Node.js backend is included in `backend/`. It connects the Android voice/text command to a server-side model planner and an allowlisted MCP server. The planner proposes at most one tool call; it does not execute during planning. The Android app displays the exact tool and arguments and requires explicit approval. The backend issues a five-minute signed approval token and verifies it before execution. See `backend/README.md` and `backend/.env.example`.
+
+The Android backend URL and server ID are saved locally. The backend bearer token is entered at runtime and is not saved by the app. The backend stores model-provider and MCP credentials in its server environment.
+
 ## Limitations
 
-This is an MCP voice-control foundation, not a complete autonomous computer-use agent. It does not yet include an LLM planner, remote browser/computer worker, live screen streaming, account sign-in, multi-device task synchronization, background task execution, or server-backed pause/resume/cancel orchestration. A connected MCP server exposes only the capabilities that server implements. Voice transcripts are not automatically interpreted or executed by an AI planner.
+The included backend is a single-tenant reference implementation using one shared API bearer token. It is not production multi-user authentication. Before public deployment, add per-user identity, tenant isolation, revocable user sessions, persistent audit storage, secret rotation, and per-user quotas. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
 
 This client handles JSON and basic SSE data responses for Streamable HTTP. It does not implement legacy stdio or legacy HTTP+SSE transports.
 
 ## Security
 
 Use only MCP endpoints you control or trust. HTTPS is mandatory. Review tool descriptions and arguments before approval. Do not paste passwords or API keys into tool arguments. The local history stores tool names and outcomes, not arguments or returned data. Multi-user isolation, encrypted server-side secret storage, server-side audit trails, and remote computer execution belong in a separately secured backend and are not included in this Android app.
+
+
+## Backend tests
+
+Run `cd backend && npm test` with Node.js 20+. The GitHub Actions workflow runs these tests before assembling the Android debug APK.
