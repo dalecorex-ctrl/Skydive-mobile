@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "feature/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "feature/**"]
 
 permissions:
   contents: read
@@ -32,9 +32,36 @@ jobs:
         with:
           packages: platform-tools
       - name: Install SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Install pinned Blood compiler
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build and test Blood Android ARM64 core
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bash ./scripts/build-blood-android.sh
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
+      - name: Verify Blood JNI libraries in APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          CORE="app/build/generated/blood/jniLibs/arm64-v8a/libskydive_core.so"
+          JNI="app/build/generated/blood/jniLibs/arm64-v8a/libskydive_jni.so"
+          for library in "$CORE" "$JNI"; do
+            test -s "$library"
+            readelf -h "$library" | grep -q "Machine:.*AArch64"
+          done
+          readelf -Ws "$CORE" | grep -Eq "GLOBAL[[:space:]]+DEFAULT[[:space:]]+[0-9]+[[:space:]]+skydive_validate_question"
+          readelf -Ws "$JNI" | grep -Eq "GLOBAL[[:space:]]+DEFAULT[[:space:]]+[0-9]+[[:space:]]+Java_com_dalecorex_skydive_NativeCore_nativeValidateQuestion"
+          readelf -d "$JNI" | grep -q "Shared library: \[libskydive_core.so\]"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libskydive_core.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libskydive_jni.so"
+          unzip -t "$APK"
+          echo "Verified ARM64 Blood core, JNI symbols, dependency, and APK packaging."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
