@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 42;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final McpClient mcp = new McpClient();
+    private TeacherAnswerCache teacherCache;
     private final ArrayList<JSONObject> availableTools = new ArrayList<>();
     private EditText endpointInput, commandInput, argumentsInput, backendUrlInput, backendTokenInput, serverIdInput;
     private Spinner toolsSpinner;
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
             ttsReady = result == TextToSpeech.SUCCESS;
             if (ttsReady) tts.setLanguage(Locale.getDefault());
         });
+        teacherCache = new TeacherAnswerCache(this);
         buildScreen();
         endpointInput.setText(getPreferences(MODE_PRIVATE).getString("mcp_endpoint", ""));
         backendUrlInput.setText(getPreferences(MODE_PRIVATE).getString("backend_url", ""));
@@ -94,6 +96,12 @@ public class MainActivity extends Activity {
         Button plan = button("PLAN COMMAND WITH AI");
         page.addView(plan);
         plan.setOnClickListener(v -> planWithAi());
+        Button askTeacher = button("ASK SKYDIVE — OFFLINE CACHE FIRST");
+        page.addView(askTeacher);
+        askTeacher.setOnClickListener(v -> askTeacherOfflineFirst());
+        Button cacheButton = button("VIEW / CLEAR OFFLINE ANSWER CACHE");
+        page.addView(cacheButton);
+        cacheButton.setOnClickListener(v -> showTeacherCache());
 
         page.addView(space(18));
         page.addView(label("DISCOVERED MCP TOOL"));
@@ -126,6 +134,65 @@ public class MainActivity extends Activity {
         page.addView(text("Safety: AI planning proposes one action. Review the exact tool and arguments before approval. Backend API token is kept in memory only. Remote computer control requires a separately paired worker.",
                 12, Color.rgb(148, 163, 184)));
         setContentView(scroll);
+    }
+
+    private void askTeacherOfflineFirst() {
+        String question = commandInput.getText().toString().trim();
+        if (question.isEmpty()) {
+            appendLog("Enter or dictate a question first.");
+            return;
+        }
+        TeacherAnswerCache.Hit cached = teacherCache.find(question);
+        if (cached != null) {
+            String message = "OFFLINE CACHE MATCH (" + Math.round(cached.confidence * 100) + "%)\\n"
+                    + "Original question: " + cached.question + "\\n\\n" + cached.answer;
+            appendLog(message);
+            speakResult(cached.answer.length() > 350 ? cached.answer.substring(0, 350) : cached.answer);
+            return;
+        }
+
+        String backendUrl = backendUrlInput.getText().toString().trim();
+        String token = backendTokenInput.getText().toString();
+        if (!backendUrl.startsWith("https://") || token.length() < 32) {
+            appendLog("No suitable offline answer is cached. Connect the teacher backend to generate and save this answer for future offline use.");
+            return;
+        }
+        requestRunning = true;
+        appendLog("No offline match. Asking teacher model online; answer will be saved locally if eligible…");
+        executor.execute(() -> {
+            try {
+                JSONObject response = new AgentBackendClient(backendUrl, token).teach(question);
+                String answer = response.optString("answer", "").trim();
+                String model = response.optString("model", "teacher-model");
+                if (answer.isEmpty()) throw new Exception("Teacher backend returned an empty answer.");
+                boolean saved = teacherCache.save(question, answer, model);
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    appendLog("TEACHER MODEL ANSWER\\n" + answer
+                            + (saved ? "\\n\\nSaved to this device for offline retrieval." :
+                            "\\n\\nNot saved: the question or answer may contain sensitive information or exceed cache limits."));
+                    speakResult(answer.length() > 350 ? answer.substring(0, 350) : answer);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    appendLog("Teacher model unavailable and no offline match exists: " + error.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showTeacherCache() {
+        int count = teacherCache.count();
+        new AlertDialog.Builder(this)
+                .setTitle("Offline teacher-answer cache (" + count + ")")
+                .setMessage(teacherCache.summary())
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Clear all", (dialog, which) -> {
+                    teacherCache.clear();
+                    appendLog("Offline teacher-answer cache cleared from this device.");
+                })
+                .show();
     }
 
     private void planWithAi() {
@@ -356,6 +423,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (tts != null) tts.shutdown();
+        if (teacherCache != null) teacherCache.close();
         executor.shutdownNow();
         super.onDestroy();
     }
