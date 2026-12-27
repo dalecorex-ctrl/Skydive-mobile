@@ -10,62 +10,78 @@ Move SkyDive's reusable application logic into Blood while retaining a thin Andr
 - Language documentation: https://blood-lang.org
 - Blood is pre-alpha; syntax, APIs and compiler compatibility may change before 1.0.
 - The upstream target table includes `android-arm64`, LLVM triple `aarch64-unknown-linux-android28`, with `exe`, `cdylib`, `dylib` and IR outputs. It requires Android NDK API 28 or newer.
-- The current Android app has minSdk 26. A Blood native library targeting API 28 cannot be loaded on API 26–27. The app must either raise its minimum supported Android version to 28 or keep a compatible fallback for older devices. Do not silently change minSdk until product compatibility is decided.
-- Blood's own cryptography and TLS are explicitly unaudited. Do not use Blood TLS/crypto for production secrets or network transport. Keep the current trusted HTTPS boundary (the Node.js backend / platform TLS) until audited alternatives exist.
-- Blood's Android target emits a shared library, not a static library. Android integration therefore needs a small JNI bridge built with the NDK; Java/Kotlin remains responsible for Android speech APIs, permissions, lifecycle, and UI.
+- The current Android app has minSdk 26. A Blood native library targeting API 28 cannot be loaded on API 26–27. The app keeps a Java fallback for those devices; minSdk remains 26.
+- Blood's own cryptography and TLS are not audited. Do not use Blood TLS/crypto for production secrets or network transport. Keep the current HTTPS boundary (the Node.js backend / Android platform TLS).
+- Blood's Android target emits a shared library. Android integration uses a small JNI bridge built with the NDK; Java remains responsible for Android speech APIs, permissions, lifecycle, and UI.
 
 ## Migration stages
 
-### Stage 0 — isolated foundation (this branch)
+### Stage 0 — isolated foundation
 
-- Add a standalone Blood package with a narrow, pure validation API.
-- Add a reproducible Android ARM64 shared-library build script.
-- Keep all current Java, Node.js, MCP, voice, approval, and SQLite-cache behavior unchanged.
-- Verify the upstream compiler and NDK build in CI before connecting the library to app startup.
+- Added a standalone Blood package with a narrow, pure validation API.
+- Added a reproducible Android ARM64 shared-library build script.
+- Kept current Java, Node.js, MCP, voice, approval, and SQLite-cache behavior.
+- Pinned Blood compiler v0.0.25 and Android NDK 27.2.12479018 in CI.
 
-### Stage 1 — native bridge (source scaffold committed)
+### Stage 1 — native bridge (CI build verified; device test pending)
 
 - Added `NativeCore.java`, which loads the Blood library before the JNI bridge on Android API 28+.
 - Added `skydive_jni.c`, which adapts Java strings to the Blood C ABI.
 - Added Gradle packaging from `app/build/generated/blood/jniLibs`.
 - Updated the teacher-answer flow to validate the question through Blood when both libraries load.
-- Java validation remains the fallback on API 26–27 and on builds where the optional native build has not been run.
-- The build script compiles Blood, compiles the JNI bridge with the NDK API 28 compiler, and stages both shared libraries for APK packaging.
+- Java validation remains the fallback on API 26–27 and on builds where optional native libraries are absent.
+- The build script runs Blood checks/tests, builds the ARM64 shared library, generates the C header, compiles the JNI bridge, and stages both libraries for APK packaging.
 
-Still required: execute the cross-build, inspect the generated header and shared-library dependencies, build the APK, and test on a physical device. Source scaffolding alone does not prove ABI integration works.
+**Verified in GitHub Actions run #79:**
+- Blood compiler v0.0.25 installed successfully.
+- `blood check` passed.
+- Blood test runner reported 3 tests passed, 0 failed.
+- Blood `skydive_core` Android ARM64 shared library built.
+- JNI bridge compiled and linked against `libskydive_core.so`.
+- Android debug APK assembled successfully.
+- APK artifact `skydive-debug-apk` uploaded.
+
+The APK was downloaded and inspected: it contains both `lib/arm64-v8a/libskydive_core.so` and `lib/arm64-v8a/libskydive_jni.so`. ELF inspection confirmed both are AArch64 shared objects, the Blood validation symbol is exported, the JNI entry point is exported, and the JNI library declares its dependency on the Blood library.
+
+Still required: install and run on a physical ARM64 Android device, confirm `NativeCore.isNativeAvailable()` is true, and exercise valid/invalid input through the actual Java-to-JNI-to-Blood call. CI compilation and static ELF inspection do not prove runtime loading on every device.
 
 ### Stage 2 — migrate deterministic core
 
-Move pure, testable logic first: question validation, request bounds, cache matching/scoring, safe text normalization, task state transitions, approval payload validation, and MCP JSON-RPC message validation. Keep Android-specific speech/UI and platform storage behind narrow host interfaces.
+After the device smoke test, move pure, testable logic first: cache matching/scoring, safe text normalization, request bounds, task state transitions, approval payload validation, and MCP JSON-RPC message validation. Keep Android-specific speech/UI and platform storage behind narrow host interfaces. Preserve Java parity tests and fallback until the Blood implementation passes the same cases.
 
 ### Stage 3 — service and protocol modules
 
-Port MCP request construction/parsing and orchestration only after the Blood HTTP/JSON APIs and Android ABI integration have tests. Keep network I/O on the existing audited HTTPS implementation until TLS is audited.
+Port MCP request construction/parsing and orchestration only after the Blood HTTP/JSON APIs and Android ABI integration have tests. Keep network I/O on the existing Android HTTPS implementation until Blood TLS is independently audited.
 
 ### Stage 4 — remove duplicated legacy logic
 
-Remove Java/Node implementations only after parity tests, device tests, migration of stored data, and rollback coverage. Do not delete existing implementations during the early stages.
+Remove Java/Node implementations only after parity tests, device tests, migration of stored data, and rollback coverage. Do not delete existing implementations during early stages.
 
 ## Build the Blood core and JNI bridge
 
-The repository CI pins Blood compiler v0.0.25 and Android NDK 27.2.12479018 (which provides Android API 28+). For a local build, use the same versions where possible. Install the upstream Blood compiler following its official instructions and Android NDK API 28+, then run:
+The repository CI pins Blood compiler v0.0.25 and Android NDK 27.2.12479018. For a local build, install the upstream Blood compiler and Android NDK API 28+, then run:
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_NDK_HOME"
-./scripts/build-blood-android.sh
+bash ./scripts/build-blood-android.sh
+./gradlew --no-daemon assembleDebug
 ```
 
-The script emits the Blood ARM64 shared library and generated C header under `build/blood/android-arm64`, compiles the JNI adapter, and stages both libraries under `app/build/generated/blood/jniLibs/arm64-v8a`. Gradle packages that generated directory. Builds without this optional step remain functional through the Java fallback. This cross-build still needs compiler/NDK verification and a real-device smoke test.
+The script emits the Blood ARM64 shared library and generated C header under `build/blood/android-arm64`, compiles the JNI adapter, and stages both libraries under `app/build/generated/blood/jniLibs/arm64-v8a`. Gradle packages that generated directory. Builds without this optional step remain functional through the Java fallback.
 
 ## Acceptance gates
 
-- `blood check` and `blood test` pass for the core package.
-- Android ARM64 shared library links with the configured NDK.
-- JNI bridge tests cover empty, whitespace-only, valid, and over-limit questions.
-- Existing backend tests and Android debug build remain green.
-- Real-device smoke test confirms library loading and behavior on the supported Android API level.
-- No API keys, approval secrets, MCP credentials, or user content are logged by the native core.
+- [x] `blood check` and `blood test` pass for the core package.
+- [x] Android ARM64 shared library builds with the configured NDK.
+- [x] JNI bridge compiles and links against the Blood library.
+- [x] APK contains both ARM64 native libraries.
+- [x] Blood validation and JNI symbols are present in the built ELF files.
+- [x] Existing backend tests and Android debug build pass.
+- [ ] Install on a physical ARM64 device and confirm native library loading.
+- [ ] Exercise valid, empty, whitespace-only, and over-limit inputs through JNI on-device.
+- [ ] Confirm API 26–27 Java fallback and builds without generated native libraries.
+- [x] No secrets or network transport were moved into the Blood core.
 
 ## Current status
 
-Stage 1 source scaffold is committed: Java adapter, JNI C bridge, Gradle packaging path, and optional build script are present. The first validation call is wired to use Blood when the native libraries are available. The CI workflow now installs the pinned Blood compiler and NDK, runs the Blood checks/tests and JNI cross-build, then assembles the APK. The latest run is pending; a successful source commit alone is not proof of a successful build. No device test has been performed. The existing Java fallback remains the functional baseline.
+Stage 1 passes CI build, unit tests, JNI compilation/linking, static ELF checks, and APK packaging. A debug APK artifact is available from GitHub Actions run #79. No physical-device test has been performed, so runtime JNI loading remains unverified. The existing Java fallback remains the functional baseline. PR #3 remains separate from `main` and has not been merged.
