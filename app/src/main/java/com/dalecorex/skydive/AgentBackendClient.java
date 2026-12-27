@@ -55,7 +55,7 @@ public final class AgentBackendClient {
             if (stream != null) {
                 try (InputStream in = stream) { byte[] chunk = new byte[4096]; int count; while ((count = in.read(chunk)) != -1) buffer.write(chunk, 0, count); }
             }
-            String response = buffer.toString(StandardCharsets.UTF_8);
+            String response = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
             JSONObject result = response.isEmpty() ? new JSONObject() : new JSONObject(response);
             if (status < 200 || status >= 300) throw new Exception(result.optString("error", "Backend HTTP " + status));
             return result;
