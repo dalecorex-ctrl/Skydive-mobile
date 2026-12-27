@@ -41,7 +41,7 @@ jobs:
       - name: Build and test Blood Android ARM64 core
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          ./scripts/build-blood-android.sh
+          bash ./scripts/build-blood-android.sh
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Upload debug APK
