@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT_DIR"
+
 if ! command -v blood >/dev/null 2>&1; then
   echo "Blood compiler not found. Install it from https://github.com/anomalyco/blood first." >&2
   exit 1
@@ -18,11 +21,39 @@ if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "$ANDROID_NDK_HOME" ]; then
   exit 1
 fi
 
-mkdir -p build/blood/android-arm64/include build/blood/android-arm64/lib
+case "$(uname -s)" in
+  Linux) HOST_TAG=linux-x86_64 ;;
+  Darwin) HOST_TAG=darwin-x86_64 ;;
+  *) echo "Unsupported NDK host: $(uname -s)" >&2; exit 1 ;;
+esac
+
+TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG"
+CC="$TOOLCHAIN/bin/aarch64-linux-android28-clang"
+if [ ! -x "$CC" ]; then
+  echo "Android ARM64 API 28 compiler not found: $CC" >&2
+  exit 1
+fi
+
+OUT_DIR="build/blood/android-arm64"
+LIB_DIR="$OUT_DIR/lib"
+INCLUDE_DIR="$OUT_DIR/include"
+JNI_DIR="app/build/generated/blood/jniLibs/arm64-v8a"
+mkdir -p "$LIB_DIR" "$INCLUDE_DIR" "$JNI_DIR"
+
 blood check blood
 blood test blood
 blood build blood --target android-arm64 --release --emit cdylib \
-  --emit-header build/blood/android-arm64/include/skydive_core.h \
-  -o build/blood/android-arm64/lib/libskydive_core.so
+  --emit-header "$INCLUDE_DIR/skydive_core.h" \
+  -o "$LIB_DIR/libskydive_core.so"
 
-echo "Blood Android ARM64 library built at build/blood/android-arm64/lib/libskydive_core.so"
+"$CC" -std=c11 -O2 -fPIC -shared \
+  -I "$TOOLCHAIN/sysroot/usr/include" \
+  -I "$INCLUDE_DIR" \
+  app/src/main/cpp/skydive_jni.c \
+  -L "$LIB_DIR" -lskydive_core \
+  -Wl,-soname,libskydive_jni.so \
+  -o "$JNI_DIR/libskydive_jni.so"
+
+cp "$LIB_DIR/libskydive_core.so" "$JNI_DIR/libskydive_core.so"
+echo "Blood core and JNI bridge staged for Gradle under $JNI_DIR"
+echo "Now run: ./gradlew --no-daemon assembleDebug"
