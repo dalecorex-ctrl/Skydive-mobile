@@ -76,8 +76,6 @@ public final class TeacherAnswerCache extends SQLiteOpenHelper {
                 }
             }
             if (best != null && bestScore >= MATCH_THRESHOLD) {
-                ContentValues update = new ContentValues();
-                update.put("last_used", now);
                 db.execSQL("UPDATE teacher_answers SET last_used=?, hits=hits+1 WHERE normalized=?",
                         new Object[]{now, normalize(best.question)});
                 return best;
@@ -95,7 +93,7 @@ public final class TeacherAnswerCache extends SQLiteOpenHelper {
         // Do not persist obvious credentials or direct contact details in this reusable answer cache.
         String sensitive = (q + " " + a).toLowerCase(Locale.ROOT);
         if (sensitive.matches("(?s).*\\b(password|passwd|api[_ -]?key|access[_ -]?token|secret|authorization: bearer)\\b.*") ||
-                sensitive.matches("(?s).*\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b.*") ||
+                sensitive.matches("(?s).*\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b.*") ||
                 sensitive.matches("(?s).*\\b(?:\\+?\\d[\\d ()-]{7,}\\d)\\b.*")) return false;
         long now = System.currentTimeMillis();
         ContentValues values = new ContentValues();
@@ -127,8 +125,8 @@ public final class TeacherAnswerCache extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT question, model, hits FROM teacher_answers ORDER BY last_used DESC LIMIT 20", null)) {
             while (c.moveToNext()) {
-                if (out.length() > 0) out.append("\\n\\n");
-                out.append("• ").append(c.getString(0)).append("\\n  ").append(c.getString(1))
+                if (out.length() > 0) out.append("\n\n");
+                out.append("• ").append(c.getString(0)).append("\n  ").append(c.getString(1))
                         .append(" · reused ").append(c.getInt(2)).append(" time(s)");
             }
         }
@@ -148,8 +146,7 @@ public final class TeacherAnswerCache extends SQLiteOpenHelper {
         Set<String> union = new HashSet<>(left);
         union.addAll(right);
         double jaccard = (double) intersection.size() / union.size();
-        double coverage = (double) intersection.size() / Math.min(left.size(), right.size());
-        return Math.max(jaccard, coverage * 0.82);
+        return jaccard;
     }
 
     private static Set<String> tokens(String value) {
