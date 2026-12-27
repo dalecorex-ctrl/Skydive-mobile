@@ -1,0 +1,37 @@
+/// SkyDive's first Blood-native core surface.
+/// Keep this module pure: Android APIs and network transport stay in the host for now.
+namespace skydive_core;
+
+/// Validate an incoming teacher question before it reaches the model or cache.
+/// Returns 1 for a non-empty, non-whitespace UTF-8 byte slice up to 4,000 bytes.
+@export("skydive_validate_question")
+pub fn validate_question(question: [u8]) -> u8 {
+    if question.len == 0 || question.len > 4000 {
+        return 0u8
+    }
+
+    for i in 0..question.len {
+        let byte = question[i]
+        if byte != ' ' && byte != '\n' && byte != '\r' && byte != '\t' {
+            return 1u8
+        }
+    }
+    0u8
+}
+
+test "rejects empty and whitespace-only questions" {
+    assert validate_question([]) == 0u8
+    assert validate_question("   \n\t") == 0u8
+}
+
+test "accepts a question within the size limit" {
+    assert validate_question("What is photosynthesis?") == 1u8
+}
+
+test "rejects questions over the byte limit" {
+    let question: Vec<u8> = []
+    for _ in 0..4001 {
+        question.push('a')
+    }
+    assert validate_question(question) == 0u8
+}
