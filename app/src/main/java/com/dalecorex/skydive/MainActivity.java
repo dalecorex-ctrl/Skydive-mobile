@@ -144,8 +144,8 @@ public class MainActivity extends Activity {
         }
         TeacherAnswerCache.Hit cached = teacherCache.find(question);
         if (cached != null) {
-            String message = "OFFLINE CACHE MATCH (" + Math.round(cached.confidence * 100) + "%)\\n"
-                    + "Original question: " + cached.question + "\\n\\n" + cached.answer;
+            String message = "OFFLINE CACHE MATCH (" + Math.round(cached.confidence * 100) + "%)\n"
+                    + "Original question: " + cached.question + "\n\n" + cached.answer;
             appendLog(message);
             speakResult(cached.answer.length() > 350 ? cached.answer.substring(0, 350) : cached.answer);
             return;
@@ -168,9 +168,9 @@ public class MainActivity extends Activity {
                 boolean saved = teacherCache.save(question, answer, model);
                 runOnUiThread(() -> {
                     requestRunning = false;
-                    appendLog("TEACHER MODEL ANSWER\\n" + answer
-                            + (saved ? "\\n\\nSaved to this device for offline retrieval." :
-                            "\\n\\nNot saved: the question or answer may contain sensitive information or exceed cache limits."));
+                    appendLog("TEACHER MODEL ANSWER\n" + answer
+                            + (saved ? "\n\nSaved to this device for offline retrieval." :
+                            "\n\nNot saved: the question or answer may contain sensitive information or exceed cache limits."));
                     speakResult(answer.length() > 350 ? answer.substring(0, 350) : answer);
                 });
             } catch (Exception error) {
@@ -247,7 +247,7 @@ public class MainActivity extends Activity {
                 TaskHistory.add(this, toolName, "COMPLETED", "Backend reported tool completion");
                 runOnUiThread(() -> {
                     requestRunning = false;
-                    appendLog("AI tool result:\\n" + response.optJSONObject("result"));
+                    appendLog("AI tool result:\n" + response.optJSONObject("result"));
                     speakResult("Approved action completed.");
                 });
             } catch (Exception error) {
@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
                 TaskHistory.add(this, name, "COMPLETED", "Tool returned successfully");
                 runOnUiThread(() -> {
                     requestRunning = false;
-                    appendLog("Tool result (" + name + "):\\n" + result);
+                    appendLog("Tool result (" + name + "):\n" + result);
                     speakResult("Tool completed: " + name);
                 });
             } catch (Exception error) {
