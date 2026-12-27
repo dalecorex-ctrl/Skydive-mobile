@@ -2,7 +2,7 @@
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$ROOT_DIR"
+BLOOD_DIR="$ROOT_DIR/blood"
 
 if ! command -v blood >/dev/null 2>&1; then
   echo "Blood compiler not found. Install it from https://github.com/anomalyco/blood first." >&2
@@ -23,7 +23,7 @@ fi
 
 case "$(uname -s)" in
   Linux) HOST_TAG=linux-x86_64 ;;
-  Darwin) HOST_TAG=darwin-x86_64 ;;
+  Darwin) HOST_TAG=darwin-arm64 ;;
   *) echo "Unsupported NDK host: $(uname -s)" >&2; exit 1 ;;
 esac
 
@@ -34,22 +34,25 @@ if [ ! -x "$CC" ]; then
   exit 1
 fi
 
-OUT_DIR="build/blood/android-arm64"
+OUT_DIR="$ROOT_DIR/build/blood/android-arm64"
 LIB_DIR="$OUT_DIR/lib"
 INCLUDE_DIR="$OUT_DIR/include"
-JNI_DIR="app/build/generated/blood/jniLibs/arm64-v8a"
+JNI_DIR="$ROOT_DIR/app/build/generated/blood/jniLibs/arm64-v8a"
 mkdir -p "$LIB_DIR" "$INCLUDE_DIR" "$JNI_DIR"
 
-blood check blood
-blood test blood
-blood build blood --target android-arm64 --release --emit cdylib \
+# Blood resolves package.blood from the current directory. Run inside the
+# package instead of passing its directory as a package/symbol argument.
+cd "$BLOOD_DIR"
+blood check
+blood test
+blood build skydive_core --target android-arm64 --release --emit cdylib \
   --emit-header "$INCLUDE_DIR/skydive_core.h" \
   -o "$LIB_DIR/libskydive_core.so"
 
 "$CC" -std=c11 -O2 -fPIC -shared \
   -I "$TOOLCHAIN/sysroot/usr/include" \
   -I "$INCLUDE_DIR" \
-  app/src/main/cpp/skydive_jni.c \
+  "$ROOT_DIR/app/src/main/cpp/skydive_jni.c" \
   -L "$LIB_DIR" -lskydive_core \
   -Wl,-soname,libskydive_jni.so \
   -o "$JNI_DIR/libskydive_jni.so"
