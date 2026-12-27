@@ -23,7 +23,7 @@ fi
 
 case "$(uname -s)" in
   Linux) HOST_TAG=linux-x86_64 ;;
-  Darwin) HOST_TAG=darwin-arm64 ;;
+  Darwin) HOST_TAG=darwin-x86_64 ;;
   *) echo "Unsupported NDK host: $(uname -s)" >&2; exit 1 ;;
 esac
 
