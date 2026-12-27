@@ -23,12 +23,16 @@ Move SkyDive's reusable application logic into Blood while retaining a thin Andr
 - Keep all current Java, Node.js, MCP, voice, approval, and SQLite-cache behavior unchanged.
 - Verify the upstream compiler and NDK build in CI before connecting the library to app startup.
 
-### Stage 1 — native bridge
+### Stage 1 — native bridge (source scaffold committed)
 
-- Add a JNI C bridge that calls only stable exported Blood C ABI functions.
-- Add Android Gradle packaging for `arm64-v8a`.
-- Check the native library load and validation behavior on an actual Android device.
-- Keep Java-side validation as fallback until native parity tests pass.
+- Added `NativeCore.java`, which loads the Blood library before the JNI bridge on Android API 28+.
+- Added `skydive_jni.c`, which adapts Java strings to the Blood C ABI.
+- Added Gradle packaging from `app/build/generated/blood/jniLibs`.
+- Updated the teacher-answer flow to validate the question through Blood when both libraries load.
+- Java validation remains the fallback on API 26–27 and on builds where the optional native build has not been run.
+- The build script compiles Blood, compiles the JNI bridge with the NDK API 28 compiler, and stages both shared libraries for APK packaging.
+
+Still required: execute the cross-build, inspect the generated header and shared-library dependencies, build the APK, and test on a physical device. Source scaffolding alone does not prove ABI integration works.
 
 ### Stage 2 — migrate deterministic core
 
@@ -42,16 +46,16 @@ Port MCP request construction/parsing and orchestration only after the Blood HTT
 
 Remove Java/Node implementations only after parity tests, device tests, migration of stored data, and rollback coverage. Do not delete existing implementations during the early stages.
 
-## Build the Blood core
+## Build the Blood core and JNI bridge
 
-Install the upstream Blood compiler following its official instructions, install Android NDK API 28+, then run:
+Install the upstream Blood compiler following its official instructions and Android NDK API 28+, then run:
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_NDK_HOME"
 ./scripts/build-blood-android.sh
 ```
 
-The script emits an ARM64 Android shared library and generated C header under ignored build output. This is a cross-build; it does not prove the JNI integration or the whole APK works.
+The script emits the Blood ARM64 shared library and generated C header under `build/blood/android-arm64`, compiles the JNI adapter, and stages both libraries under `app/build/generated/blood/jniLibs/arm64-v8a`. Gradle packages that generated directory. Builds without this optional step remain functional through the Java fallback. This cross-build still needs compiler/NDK verification and a real-device smoke test.
 
 ## Acceptance gates
 
@@ -64,4 +68,4 @@ The script emits an ARM64 Android shared library and generated C header under ig
 
 ## Current status
 
-Stage 0 scaffold only. No production logic has been migrated yet, no APK has been rebuilt with Blood, and no device test has been performed. The existing application remains the functional baseline.
+Stage 1 source scaffold is committed: Java adapter, JNI C bridge, Gradle packaging path, and optional build script are present. The first validation call is wired to use Blood when the native libraries are available. The native cross-build and APK packaging have not yet been verified, and no device test has been performed. The existing Java fallback remains the functional baseline.
