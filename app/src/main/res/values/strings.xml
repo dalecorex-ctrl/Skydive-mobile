@@ -1,3 +1,31 @@
 <resources>
     <string name="app_name">Skydive Mobile</string>
+    <string name="status_idle">Ready</string>
+    <string name="transcript_empty">No command yet</string>
+    <string name="start_voice">Speak command</string>
+    <string name="start_preview">Start screen preview</string>
+    <string name="stop_preview">Stop preview</string>
+    <string name="open_accessibility">Enable action access</string>
+    <string name="approve">Approve</string>
+    <string name="deny">Deny</string>
+    <string name="listening">Listening…</string>
+    <string name="voice_prompt">Say a command</string>
+    <string name="voice_error">Voice error: %1$d</string>
+    <string name="voice_unavailable">Voice recognition is unavailable</string>
+    <string name="audio_permission_required">Microphone permission is required</string>
+    <string name="unsupported_command">Command not supported in v1</string>
+    <string name="review_action">Review: %1$s</string>
+    <string name="action_home">Go home</string>
+    <string name="action_back">Go back</string>
+    <string name="action_settings">Open settings</string>
+    <string name="action_notifications">Open notifications</string>
+    <string name="action_executed">Executed: %1$s</string>
+    <string name="action_denied">Action denied</string>
+    <string name="accessibility_required">Enable action access, then approve again</string>
+    <string name="preview_starting">Starting screen preview…</string>
+    <string name="preview_cancelled">Screen preview cancelled</string>
+    <string name="preview_stopped">Screen preview stopped</string>
+    <string name="preview_channel">Screen preview</string>
+    <string name="preview_notification">Screen preview active</string>
+    <string name="accessibility_description">Allows Skydive Mobile to perform approved actions such as home, back, and notifications.</string>
 </resources>
