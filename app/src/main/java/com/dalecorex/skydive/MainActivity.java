@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
         backendUrlInput.setText(getPreferences(MODE_PRIVATE).getString("backend_url", ""));
         serverIdInput.setText(getPreferences(MODE_PRIVATE).getString("backend_server_id", "primary"));
         appendLog("SkyDive is ready. Connect an MCP server to discover tools.");
+        appendLog("Blood native core: " + (NativeCore.isNativeAvailable() ? "loaded" : "Java fallback") + ".");
     }
 
     private void buildScreen() {
@@ -140,6 +141,10 @@ public class MainActivity extends Activity {
         String question = commandInput.getText().toString().trim();
         if (question.isEmpty()) {
             appendLog("Enter or dictate a question first.");
+            return;
+        }
+        if (!NativeCore.isValidQuestion(question)) {
+            appendLog("Question rejected: enter non-whitespace text within the 4,000-byte limit.");
             return;
         }
         TeacherAnswerCache.Hit cached = teacherCache.find(question);
