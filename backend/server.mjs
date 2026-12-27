@@ -125,6 +125,28 @@ async function askModel(instruction, tools) {
   if (!response.ok) throw new Error("AI provider returned HTTP " + response.status + ": " + (data.error?.message || "request failed"));
   return data.choices?.[0]?.message || {};
 }
+async function generateTeacherAnswer(question) {
+  if (!process.env.OPENAI_API_KEY) throw Object.assign(new Error("Teacher model is not configured on the backend."), { status: 503 });
+  const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\\/$/, "");
+  const model = process.env.TEACHER_MODEL || process.env.OPENAI_MODEL || "gpt-4.1-mini";
+  const response = await fetch(base + "/chat/completions", {
+    method: "POST", signal: AbortSignal.timeout(60_000),
+    headers: { authorization: "Bearer " + process.env.OPENAI_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: "You are the SkyDive teacher model. Give a clear, accurate, self-contained answer that can remain useful when read offline later. State uncertainty and time sensitivity. Do not claim to have performed actions, accessed private data, or executed tools. Do not include secrets. Keep ordinary answers concise; for procedural tasks, provide safe steps and explain prerequisites." },
+        { role: "user", content: question }
+      ],
+      temperature: 0.2
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error("Teacher model returned HTTP " + response.status + ": " + (data.error?.message || "request failed")), { status: 502 });
+  const answer = data.choices?.[0]?.message?.content;
+  if (typeof answer !== "string" || !answer.trim()) throw new Error("Teacher model returned an empty answer.");
+  return { answer: answer.trim().slice(0, 16000), model };
+}
 export function createServer() {
   const apiToken = required("SKYDIVE_API_TOKEN");
   const approvalSecret = required("SKYDIVE_APPROVAL_SECRET");
@@ -147,6 +169,12 @@ export function createServer() {
     try {
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
       const body = await readBody(req);
+      if (req.url === "/v1/teach") {
+        const question = String(body.question || "").trim();
+        if (!question || question.length > 4000) return json(res, 400, { error: "question must be 1–4000 characters" });
+        const generated = await generateTeacherAnswer(question);
+        return json(res, 200, { answer: generated.answer, model: generated.model, generatedAt: new Date().toISOString() });
+      }
       if (req.url === "/v1/servers") {
         const servers = getServers();
         return json(res, 200, { servers: servers.map(({ id }) => ({ id })) });
