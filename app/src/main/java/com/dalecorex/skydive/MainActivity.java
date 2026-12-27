@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final McpClient mcp = new McpClient();
     private final ArrayList<JSONObject> availableTools = new ArrayList<>();
-    private EditText endpointInput, commandInput, argumentsInput;
+    private EditText endpointInput, commandInput, argumentsInput, backendUrlInput, backendTokenInput, serverIdInput;
     private Spinner toolsSpinner;
     private TextView statusText, logText;
     private TextToSpeech tts;
@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
         });
         buildScreen();
         endpointInput.setText(getPreferences(MODE_PRIVATE).getString("mcp_endpoint", ""));
+        backendUrlInput.setText(getPreferences(MODE_PRIVATE).getString("backend_url", ""));
+        serverIdInput.setText(getPreferences(MODE_PRIVATE).getString("backend_server_id", "primary"));
         appendLog("SkyDive is ready. Connect an MCP server to discover tools.");
     }
 
@@ -81,6 +83,19 @@ public class MainActivity extends Activity {
         speak.setOnClickListener(v -> startSpeech());
 
         page.addView(space(18));
+        page.addView(label("SKYDIVE AI BACKEND"));
+        backendUrlInput = edit("https://your-skydive-backend.example");
+        page.addView(backendUrlInput);
+        serverIdInput = edit("MCP server ID configured on backend");
+        page.addView(serverIdInput);
+        backendTokenInput = edit("Backend API token (not saved)");
+        backendTokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        page.addView(backendTokenInput);
+        Button plan = button("PLAN COMMAND WITH AI");
+        page.addView(plan);
+        plan.setOnClickListener(v -> planWithAi());
+
+        page.addView(space(18));
         page.addView(label("DISCOVERED MCP TOOL"));
         toolsSpinner = new Spinner(this);
         toolsSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
@@ -108,9 +123,71 @@ public class MainActivity extends Activity {
         logText.setBackgroundColor(Color.rgb(22, 30, 51));
         page.addView(logText);
         page.addView(space(16));
-        page.addView(text("Safety: each tool call requires confirmation. Connect only to MCP servers you trust. Voice transcripts are not automatically executed. A model planner and remote computer worker are not included yet.",
+        page.addView(text("Safety: AI planning proposes one action. Review the exact tool and arguments before approval. Backend API token is kept in memory only. Remote computer control requires a separately paired worker.",
                 12, Color.rgb(148, 163, 184)));
         setContentView(scroll);
+    }
+
+    private void planWithAi() {
+        String backendUrl = backendUrlInput.getText().toString().trim();
+        String token = backendTokenInput.getText().toString();
+        String serverId = serverIdInput.getText().toString().trim();
+        String instruction = commandInput.getText().toString().trim();
+        if (backendUrl.isEmpty() || token.length() < 32 || serverId.isEmpty() || instruction.isEmpty()) {
+            appendLog("Enter the HTTPS backend URL, backend token, server ID, and a voice/text instruction.");
+            return;
+        }
+        getPreferences(MODE_PRIVATE).edit().putString("backend_url", backendUrl).putString("backend_server_id", serverId).apply();
+        requestRunning = true;
+        appendLog("Sending instruction to SkyDive AI planner…");
+        executor.execute(() -> {
+            try {
+                AgentBackendClient client = new AgentBackendClient(backendUrl, token);
+                JSONObject plan = client.plan(serverId, instruction);
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    if (!"approval_required".equals(plan.optString("type"))) {
+                        String message = plan.optString("message", "No action proposed.");
+                        appendLog("Planner: " + message);
+                        speakResult(message);
+                        return;
+                    }
+                    String toolName = plan.optString("toolName");
+                    JSONObject args = plan.optJSONObject("arguments");
+                    if (args == null) args = new JSONObject();
+                    String approvalToken = plan.optString("approvalToken");
+                    JSONObject approvedArgs = args;
+                    new AlertDialog.Builder(this)
+                            .setTitle("Review AI-proposed action")
+                            .setMessage(toolName + "\n\n" + plan.optString("description") + "\n\nExact arguments:\n" + approvedArgs)
+                            .setNegativeButton("Reject", (dialog, which) -> appendLog("AI-proposed action rejected."))
+                            .setPositiveButton("Approve & execute", (dialog, which) -> executeAiPlan(backendUrl, token, serverId, toolName, approvedArgs, approvalToken))
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> { requestRunning = false; appendLog("AI planning failed: " + error.getMessage()); });
+            }
+        });
+    }
+
+    private void executeAiPlan(String backendUrl, String token, String serverId, String toolName, JSONObject args, String approvalToken) {
+        requestRunning = true;
+        TaskHistory.add(this, toolName, "RUNNING", "AI-proposed action approved by user");
+        appendLog("Executing approved AI plan: " + toolName);
+        executor.execute(() -> {
+            try {
+                JSONObject response = new AgentBackendClient(backendUrl, token).execute(serverId, toolName, args, approvalToken);
+                TaskHistory.add(this, toolName, "COMPLETED", "Backend reported tool completion");
+                runOnUiThread(() -> {
+                    requestRunning = false;
+                    appendLog("AI tool result:\\n" + response.optJSONObject("result"));
+                    speakResult("Approved action completed.");
+                });
+            } catch (Exception error) {
+                TaskHistory.add(this, toolName, "FAILED", error.getMessage());
+                runOnUiThread(() -> { requestRunning = false; appendLog("AI tool execution failed: " + error.getMessage()); });
+            }
+        });
     }
 
     private void connectMcp() {
