@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
         endpointInput.setText(getPreferences(MODE_PRIVATE).getString("mcp_endpoint", ""));
         backendUrlInput.setText(getPreferences(MODE_PRIVATE).getString("backend_url", ""));
         serverIdInput.setText(getPreferences(MODE_PRIVATE).getString("backend_server_id", "primary"));
-        appendLog("SkyDive is ready. Connect an MCP server to discover tools.");
+        appendLog("SKYDALE is ready. Connect an MCP server to discover tools.");
         appendLog("Blood native core: " + (NativeCore.isNativeAvailable() ? "loaded" : "Java fallback") + ".");
     }
 
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         page.setPadding(dp(20), dp(24), dp(20), dp(32));
         scroll.addView(page);
 
-        TextView brand = text("SKYDIVE", 28, Color.WHITE);
+        TextView brand = text("SKYDALE", 28, Color.WHITE);
         brand.setTypeface(null, 1);
         page.addView(brand);
         page.addView(text("VOICE CONTROL • MCP TOOL ACCESS", 11, Color.rgb(34, 211, 238)));
@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         speak.setOnClickListener(v -> startSpeech());
 
         page.addView(space(18));
-        page.addView(label("SKYDIVE AI BACKEND"));
+        page.addView(label("SKYDALE AI BACKEND"));
         backendUrlInput = edit("https://your-skydive-backend.example");
         page.addView(backendUrlInput);
         serverIdInput = edit("MCP server ID configured on backend");
@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
         Button plan = button("PLAN COMMAND WITH AI");
         page.addView(plan);
         plan.setOnClickListener(v -> planWithAi());
-        Button askTeacher = button("ASK SKYDIVE — OFFLINE CACHE FIRST");
+        Button askTeacher = button("ASK SKYDALE — OFFLINE CACHE FIRST");
         page.addView(askTeacher);
         askTeacher.setOnClickListener(v -> askTeacherOfflineFirst());
         Button cacheButton = button("VIEW / CLEAR OFFLINE ANSWER CACHE");
@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         }
         getPreferences(MODE_PRIVATE).edit().putString("backend_url", backendUrl).putString("backend_server_id", serverId).apply();
         requestRunning = true;
-        appendLog("Sending instruction to SkyDive AI planner…");
+        appendLog("Sending instruction to SKYDALE AI planner…");
         executor.execute(() -> {
             try {
                 AgentBackendClient client = new AgentBackendClient(backendUrl, token);
@@ -298,7 +298,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your SkyDive instruction");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your SKYDALE instruction");
         try { startActivityForResult(intent, REQUEST_SPEECH); }
         catch (Exception error) { appendLog("Speech recognition is unavailable on this device."); }
     }
