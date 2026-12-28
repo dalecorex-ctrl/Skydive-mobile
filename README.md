@@ -1,4 +1,4 @@
-# SkyDive Mobile
+# SKYDALE Mobile
 
 Android voice-first companion for connecting to trusted Model Context Protocol (MCP) servers.
 
@@ -13,7 +13,7 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 - MCP endpoint preference stored locally; no API keys or bearer tokens are persisted.
 - HTTPS enforced for every MCP endpoint.
 - Activity output displayed in the current app session.
-- Optional SkyDive AI backend connection from the Android UI.
+- Optional SKYDALE AI backend connection from the Android UI.
 - Voice/text instruction planning through a server-side model provider.
 - Signed, expiring approval token required before the backend executes an AI-proposed MCP tool call.
 - Offline-first teacher-answer cache: teacher-generated answers are saved in private on-device SQLite storage and can be retrieved without internet.
@@ -61,7 +61,7 @@ Run `cd backend && npm test` with Node.js 20+. The GitHub Actions workflow runs 
 
 ## Offline teacher answers
 
-Use **ASK SKYDIVE — OFFLINE CACHE FIRST**. SkyDive first searches previously generated teacher answers on the device. If no sufficiently similar question is cached, it asks the configured teacher backend while online and saves eligible answers for later offline use. The cache holds up to 300 answers for 180 days. **VIEW / CLEAR OFFLINE ANSWER CACHE** shows stored questions and reuse counts or clears the cache.
+Use **ASK SKYDALE — OFFLINE CACHE FIRST**. SKYDALE first searches previously generated teacher answers on the device. If no sufficiently similar question is cached, it asks the configured teacher backend while online and saves eligible answers for later offline use. The cache holds up to 300 answers for 180 days. **VIEW / CLEAR OFFLINE ANSWER CACHE** shows stored questions and reuse counts or clears the cache.
 
 This is a cache of teacher-generated answer text, not a transformer KV cache, not a local LLM, and not a semantic embedding database. Matching uses normalized text and token overlap, so it can miss paraphrases. Cached answers may become outdated; check current sources for changing facts. Cached text is never treated as an instruction to execute MCP tools. The cache is private to this app installation and is not synced.
 
