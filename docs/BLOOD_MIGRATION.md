@@ -2,7 +2,7 @@
 
 ## Goal
 
-Move SkyDive's reusable application logic into Blood while retaining a thin Android host for platform APIs that require Android integration. This is an incremental migration, not a destructive rewrite. The existing Java app and Node.js backend remain the known-good fallback until each Blood replacement passes tests.
+Move SkyDive's reusable application logic into Blood while retaining a thin Android host for platform APIs that require Android integration. This is an incremental migration, not a destructive rewrite. The existing Kotlin app and Node.js backend remain the known-good fallback until each Blood replacement passes tests.
 
 ## Verified toolchain facts
 
@@ -10,9 +10,9 @@ Move SkyDive's reusable application logic into Blood while retaining a thin Andr
 - Language documentation: https://blood-lang.org
 - Blood is pre-alpha; syntax, APIs and compiler compatibility may change before 1.0.
 - The upstream target table includes `android-arm64`, LLVM triple `aarch64-unknown-linux-android28`, with `exe`, `cdylib`, `dylib` and IR outputs. It requires Android NDK API 28 or newer.
-- The current Android app has minSdk 26. A Blood native library targeting API 28 cannot be loaded on API 26–27. The app keeps a Java fallback for those devices; minSdk remains 26.
+- The current Android app has minSdk 26. A Blood native library targeting API 28 cannot be loaded on API 26–27. The app keeps a Kotlin fallback for those devices; minSdk remains 26.
 - Blood's own cryptography and TLS are not audited. Do not use Blood TLS/crypto for production secrets or network transport. Keep the current HTTPS boundary (the Node.js backend / Android platform TLS).
-- Blood's Android target emits a shared library. Android integration uses a small JNI bridge built with the NDK; Java remains responsible for Android speech APIs, permissions, lifecycle, and UI.
+- Blood's Android target emits a shared library. Android integration uses a small JNI bridge built with the NDK; Kotlin remains responsible for Android speech APIs, permissions, lifecycle, and UI.
 
 ## Migration stages
 
@@ -20,16 +20,16 @@ Move SkyDive's reusable application logic into Blood while retaining a thin Andr
 
 - Added a standalone Blood package with a narrow, pure validation API.
 - Added a reproducible Android ARM64 shared-library build script.
-- Kept current Java, Node.js, MCP, voice, approval, and SQLite-cache behavior.
+- Kept current Kotlin, Node.js, MCP, voice, approval, and SQLite-cache behavior.
 - Pinned Blood compiler v0.0.25 and Android NDK 27.2.12479018 in CI.
 
 ### Stage 1 — native bridge (CI build verified; device test pending)
 
-- Added `NativeCore.java`, which loads the Blood library before the JNI bridge on Android API 28+.
-- Added `skydive_jni.c`, which adapts Java strings to the Blood C ABI.
+- Added `NativeCore.kt`, which loads the Blood library before the JNI bridge on Android API 28+.
+- Added `skydive_jni.c`, which adapts Kotlin strings to the Blood C ABI.
 - Added Gradle packaging from `app/build/generated/blood/jniLibs`.
 - Updated the teacher-answer flow to validate the question through Blood when both libraries load.
-- Java validation remains the fallback on API 26–27 and on builds where optional native libraries are absent.
+- Kotlin validation remains the fallback on API 26–27 and on builds where optional native libraries are absent.
 - The build script runs Blood checks/tests, builds the ARM64 shared library, generates the C header, compiles the JNI bridge, and stages both libraries for APK packaging.
 
 **Verified in GitHub Actions run #79:**
@@ -43,11 +43,11 @@ Move SkyDive's reusable application logic into Blood while retaining a thin Andr
 
 The APK was downloaded and inspected: it contains both `lib/arm64-v8a/libskydive_core.so` and `lib/arm64-v8a/libskydive_jni.so`. ELF inspection confirmed both are AArch64 shared objects, the Blood validation symbol is exported, the JNI entry point is exported, and the JNI library declares its dependency on the Blood library.
 
-Still required: install and run on a physical ARM64 Android device, confirm `NativeCore.isNativeAvailable()` is true, and exercise valid/invalid input through the actual Java-to-JNI-to-Blood call. CI compilation and static ELF inspection do not prove runtime loading on every device.
+Still required: install and run on a physical ARM64 Android device, confirm `NativeCore.isNativeAvailable()` is true, and exercise valid/invalid input through the actual Kotlin-to-JNI-to-Blood call. CI compilation and static ELF inspection do not prove runtime loading on every device.
 
 ### Stage 2 — migrate deterministic core
 
-After the device smoke test, move pure, testable logic first: cache matching/scoring, safe text normalization, request bounds, task state transitions, approval payload validation, and MCP JSON-RPC message validation. Keep Android-specific speech/UI and platform storage behind narrow host interfaces. Preserve Java parity tests and fallback until the Blood implementation passes the same cases.
+After the device smoke test, move pure, testable logic first: cache matching/scoring, safe text normalization, request bounds, task state transitions, approval payload validation, and MCP JSON-RPC message validation. Keep Android-specific speech/UI and platform storage behind narrow host interfaces. Preserve Kotlin parity tests and fallback until the Blood implementation passes the same cases.
 
 ### Stage 3 — service and protocol modules
 
@@ -55,7 +55,7 @@ Port MCP request construction/parsing and orchestration only after the Blood HTT
 
 ### Stage 4 — remove duplicated legacy logic
 
-Remove Java/Node implementations only after parity tests, device tests, migration of stored data, and rollback coverage. Do not delete existing implementations during early stages.
+Remove Kotlin/Node implementations only after parity tests, device tests, migration of stored data, and rollback coverage. Do not delete existing implementations during early stages.
 
 ## Build the Blood core and JNI bridge
 
@@ -67,7 +67,7 @@ bash ./scripts/build-blood-android.sh
 ./gradlew --no-daemon assembleDebug
 ```
 
-The script emits the Blood ARM64 shared library and generated C header under `build/blood/android-arm64`, compiles the JNI adapter, and stages both libraries under `app/build/generated/blood/jniLibs/arm64-v8a`. Gradle packages that generated directory. Builds without this optional step remain functional through the Java fallback.
+The script emits the Blood ARM64 shared library and generated C header under `build/blood/android-arm64`, compiles the JNI adapter, and stages both libraries under `app/build/generated/blood/jniLibs/arm64-v8a`. Gradle packages that generated directory. Builds without this optional step remain functional through the Kotlin fallback.
 
 ## Acceptance gates
 
@@ -79,9 +79,9 @@ The script emits the Blood ARM64 shared library and generated C header under `bu
 - [x] Existing backend tests and Android debug build pass.
 - [ ] Install on a physical ARM64 device and confirm native library loading.
 - [ ] Exercise valid, empty, whitespace-only, and over-limit inputs through JNI on-device.
-- [ ] Confirm API 26–27 Java fallback and builds without generated native libraries.
+- [ ] Confirm API 26–27 Kotlin fallback and builds without generated native libraries.
 - [x] No secrets or network transport were moved into the Blood core.
 
 ## Current status
 
-Stage 1 passes CI build, unit tests, JNI compilation/linking, static ELF checks, and APK packaging. A debug APK artifact is available from GitHub Actions run #79. No physical-device test has been performed, so runtime JNI loading remains unverified. The existing Java fallback remains the functional baseline. PR #3 remains separate from `main` and has not been merged.
+Stage 1 passes CI build, unit tests, JNI compilation/linking, static ELF checks, and APK packaging. A debug APK artifact is available from GitHub Actions run #79. No physical-device test has been performed, so runtime JNI loading remains unverified. The existing Kotlin fallback remains the functional baseline. PR #3 remains separate from `main` and has not been merged.

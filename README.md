@@ -4,7 +4,8 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 
 ## Implemented foundation
 
-- Native Android Java app; no WebView wrapper.
+- Native Android Kotlin app; no WebView wrapper.
+- Kotlin Multiplatform JavaScript web client for backend planning and teacher answers.
 - Voice capture through Android speech recognition and spoken status through Android TextToSpeech.
 - MCP Streamable HTTP initialization, session ID handling, tool discovery, and tool calls.
 - Confirmation dialog before every tool invocation.
@@ -23,11 +24,13 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 
 ## Build
 
-Requires JDK 17, Android SDK 35, and Gradle 8.7.
+Requires JDK 17, Android SDK 35, Gradle 8.7, and Kotlin 2.0.21.
 
     ./gradlew --no-daemon assembleDebug
+    ./gradlew --no-daemon :web:jsBrowserDistribution
 
 APK: app/build/outputs/apk/debug/app-debug.apk
+Web: `web/index.html` and `web/build/dist/js/productionExecutable/skydale-web.js`. Serve the `web/` directory after building.
 
 ## Connect
 
@@ -62,7 +65,7 @@ Use only MCP endpoints you control or trust. HTTPS is mandatory. Review tool des
 
 ## Backend tests
 
-Run `cd backend && npm test` with Node.js 20+. The GitHub Actions workflow runs these tests before assembling the Android debug APK.
+Run `cd backend && npm test` with Node.js 20+. The GitHub Actions workflow runs these tests before assembling the Android debug APK and building the Kotlin Multiplatform web distribution.
 
 ## Offline teacher answers
 
@@ -72,8 +75,8 @@ This is a cache of teacher-generated answer text, not a transformer KV cache, no
 
 ## Blood-native core (experimental)
 
-The separate `feature/blood-native-core` branch adds an optional Blood-native ARM64 question validator, loaded through JNI on Android API 28+. Java validation remains the fallback on Android API 26–27 and on builds without generated native libraries.
+The separate `feature/blood-native-core` branch adds an optional Blood-native ARM64 question validator, loaded through JNI on Android API 28+. Kotlin validation remains the fallback on Android API 26–27 and on builds without generated native libraries.
 
 **CI validation passed in GitHub Actions run #79:** Blood 0.0.25 check and all three package tests passed; the Android ARM64 shared library and JNI bridge compiled and linked; the debug APK assembled and was uploaded. Static inspection confirmed both AArch64 libraries and their expected symbols are present in the APK.
 
-This does not yet establish runtime compatibility on a physical phone. The app still needs an on-device smoke test confirming the native libraries load and that the Java-to-JNI-to-Blood validation path works. Do not treat the experimental branch as a production release. See [docs/BLOOD_MIGRATION.md](docs/BLOOD_MIGRATION.md) for the migration stages and acceptance gates.
+This does not yet establish runtime compatibility on a physical phone. The app still needs an on-device smoke test confirming the native libraries load and that the Kotlin-to-JNI-to-Blood validation path works. Do not treat the experimental branch as a production release. See [docs/BLOOD_MIGRATION.md](docs/BLOOD_MIGRATION.md) for the migration stages and acceptance gates.

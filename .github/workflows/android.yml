@@ -1,4 +1,4 @@
-name: Android build
+name: Android and web build
 
 on:
   push:
@@ -44,6 +44,15 @@ jobs:
           bash ./scripts/build-blood-android.sh
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
+      - name: Build Kotlin Multiplatform web
+        run: ./gradlew --no-daemon :web:jsBrowserDistribution
+      - name: Verify web distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s web/index.html
+          test -s web/build/dist/js/productionExecutable/skydale-web.js
+          echo "Verified Kotlin Multiplatform JavaScript web distribution."
       - name: Verify Blood JNI libraries in APK
         shell: bash
         run: |
