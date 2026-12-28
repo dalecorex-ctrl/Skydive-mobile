@@ -50,10 +50,11 @@ export class TaskStore {
     this.tasks.set(task.id, task);
   }
 
-  create({ serverId, toolName, argumentDigest }) {
+  create({ tenantId, serverId, toolName, argumentDigest }) {
     const now = new Date().toISOString();
     const task = {
       id: crypto.randomUUID(),
+      tenantId,
       serverId,
       toolName,
       argumentDigest,
@@ -65,18 +66,21 @@ export class TaskStore {
     return task;
   }
 
-  get(id) {
-    return this.tasks.get(id) || null;
+  get(id, tenantId) {
+    const task = this.tasks.get(id);
+    if (!task || (tenantId && task.tenantId !== tenantId)) return null;
+    return task;
   }
 
-  list() {
+  list(tenantId) {
     return [...this.tasks.values()]
+      .filter((task) => !tenantId || task.tenantId === tenantId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 100);
   }
 
-  start(id) {
-    const task = this.get(id);
+  start(id, tenantId) {
+    const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
     if (task.status !== "approval_required") throw new Error("Task is not awaiting approval");
     const updated = { ...task, status: "running", updatedAt: new Date().toISOString() };
@@ -84,8 +88,8 @@ export class TaskStore {
     return updated;
   }
 
-  complete(id) {
-    const task = this.get(id);
+  complete(id, tenantId) {
+    const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
     if (task.status !== "running") throw new Error("Task is not running");
     const now = new Date().toISOString();
@@ -94,8 +98,8 @@ export class TaskStore {
     return updated;
   }
 
-  fail(id, error) {
-    const task = this.get(id);
+  fail(id, tenantId, error) {
+    const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
     if (task.status !== "running") throw new Error("Task is not running");
     const now = new Date().toISOString();

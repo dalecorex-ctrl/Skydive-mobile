@@ -5,31 +5,41 @@ Node.js 20+ reference service. It keeps the model provider key and MCP server cr
 ## Configure
 
 1. Copy `.env.example` to `.env` and populate secrets in your server's secret manager (do not commit `.env`).
-2. Set `SKYDIVE_API_TOKEN` and `SKYDIVE_APPROVAL_SECRET` to different random values of at least 32 characters.
-3. Set `OPENAI_API_KEY`, model, and the MCP server allowlist. Each configured endpoint must use HTTPS.
+2. Set `SKYDIVE_APPROVAL_SECRET` to a random value of at least 32 characters.
+3. Set `OPENAI_API_KEY`, model, and the MCP server allowlist. Each configured endpoint must use HTTPS. Optional `tenants` on an MCP server entry restricts access to usernames or user IDs; omit `tenants` for a shared server.
 4. Run behind a TLS reverse proxy. Bind to loopback unless your deployment platform provides a private network.
 5. Run `npm test`, then `npm start`.
 
-`TASK_STORE_PATH` controls the append-only task audit file. It defaults to `./data/tasks.jsonl` and must be on persistent writable storage.
+`AUTH_STORE_PATH` controls the persistent user/session file. It defaults to `./data/auth.json`. `TASK_STORE_PATH` controls the append-only task audit file. It defaults to `./data/tasks.jsonl`. `SESSION_TTL_MS` controls session lifetime and defaults to 604800000 milliseconds (7 days). Both data files must be on persistent writable storage.
+
+## Authentication
+
+- `POST /v1/auth/register`: body `{"username":"alice","password":"..."}`. Creates a user and returns `user`, `sessionToken`, and `expiresAt`.
+- `POST /v1/auth/login`: same body. Returns a new session.
+- `POST /v1/auth/logout`: requires the current session bearer token and revokes it.
+- `GET /v1/auth/me`: returns the current user.
+
+Passwords are hashed with scrypt. Session tokens are random and stored only as SHA-256 hashes. Use the returned `sessionToken` as `Authorization: Bearer <sessionToken>` for other routes. The previous shared `SKYDIVE_API_TOKEN` is no longer accepted.
 
 ## API
 
-All routes except `GET /health` require `Authorization: Bearer <SKYDIVE_API_TOKEN>`.
+All routes except `GET /health` and the register/login endpoints require a valid session bearer token.
 
 - `GET /health`: liveness only.
-- `POST /v1/servers`: returns configured server IDs.
+- `GET /v1/servers`: returns MCP server IDs available to the current user. `POST /v1/servers` remains supported.
 - `POST /v1/teach`: body `{"question":"..."}`. Calls the configured teacher model and returns a self-contained answer and model name. The Android app stores eligible answers in its private local SQLite cache so they can be retrieved later without a network connection.
 - `POST /v1/plan`: body `{"serverId":"primary","instruction":"..."}`. The model may return a plain message or one proposed MCP tool call. A tool call returns a `taskId` and a five-minute, HMAC-signed approval token bound to that task. Nothing executes during planning.
-- `POST /v1/execute`: requires the exact `serverId`, `toolName`, `arguments`, and `approvalToken` returned by planning. The backend rechecks the task and tool before calling it, then records completion or failure.
-- `GET /v1/tasks`: returns the 100 most recent tasks.
-- `GET /v1/tasks/:id`: returns one task and its current status.
+- `POST /v1/execute`: requires the exact `serverId`, `toolName`, `arguments`, and `approvalToken` returned by planning. The backend rechecks task ownership, server access, and the tool before calling it, then records completion or failure.
+- `GET /v1/tasks`: returns the 100 most recent tasks for the current user.
+- `GET /v1/tasks/:id`: returns one task only if it belongs to the current user.
 
 ## Security boundaries
 
-The approval token binds the exact proposed action and task and expires after five minutes. It is not a replacement for per-user identity, account isolation, device pairing, or production authorization. This first backend is single-tenant and uses one bearer API token; do not expose it as a public multi-user service. Put it behind authenticated infrastructure before production use. The file-backed task audit store is reference storage, not a production database. Add hardened audit retention, token rotation, tenant-scoped accounts, and per-user quotas before multi-user deployment.
+The approval token binds the exact proposed action and task and expires after five minutes. Execution also requires the owning user's session. It is not a replacement for device pairing or production authorization. Users, sessions, tasks, and task transitions are stored in file-backed reference stores. This is not a production database. Before public deployment, add hardened user/session storage, audit retention, secret rotation, per-user quotas, and operational monitoring.
+
+Task and MCP server access are tenant-scoped. A user cannot list or execute another user's tasks. MCP server entries with `tenants` are visible only to listed usernames or user IDs; entries without `tenants` remain shared reference servers.
 
 The MCP integration currently supports Streamable HTTP over HTTPS and one tool action per plan. The task store is audit history, not a durable job queue. It does not implement multi-step autonomous loops, resumable jobs, worker pairing, browser automation, screenshots, or guaranteed remote cancellation. Tool results are returned to the caller and should be treated as untrusted data.
-
 
 ## Offline teacher-answer cache
 

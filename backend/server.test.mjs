@@ -36,12 +36,14 @@ test("teacher question validation rejects empty and oversized questions", () => 
   assert.throws(() => validateTeacherQuestion("x".repeat(4001)), /question must be/);
 });
 
-test("task history routes require authentication", async (t) => {
+test("session authentication and tenant scoping protect backend routes", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skydive-server-test-"));
   const previous = {
-    SKYDIVE_API_TOKEN: process.env.SKYDIVE_API_TOKEN,
     SKYDIVE_APPROVAL_SECRET: process.env.SKYDIVE_APPROVAL_SECRET,
-    TASK_STORE_PATH: process.env.TASK_STORE_PATH
+    TASK_STORE_PATH: process.env.TASK_STORE_PATH,
+    AUTH_STORE_PATH: process.env.AUTH_STORE_PATH,
+    SESSION_TTL_MS: process.env.SESSION_TTL_MS,
+    MCP_SERVERS: process.env.MCP_SERVERS
   };
   t.after(() => {
     for (const [key, value] of Object.entries(previous)) {
@@ -50,9 +52,14 @@ test("task history routes require authentication", async (t) => {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  process.env.SKYDIVE_API_TOKEN = "a".repeat(40);
   process.env.SKYDIVE_APPROVAL_SECRET = "b".repeat(40);
   process.env.TASK_STORE_PATH = path.join(dir, "tasks.jsonl");
+  process.env.AUTH_STORE_PATH = path.join(dir, "auth.json");
+  process.env.SESSION_TTL_MS = "604800000";
+  process.env.MCP_SERVERS = JSON.stringify([
+    { id: "primary", url: "https://primary.example/mcp", tenants: ["alice"] },
+    { id: "secondary", url: "https://secondary.example/mcp", tenants: ["bob"] }
+  ]);
   const server = createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => {
@@ -60,11 +67,30 @@ test("task history routes require authentication", async (t) => {
     server.closeAllConnections();
   }));
   const base = "http://127.0.0.1:" + server.address().port;
-  const unauthorized = await fetch(base + "/v1/tasks");
-  assert.equal(unauthorized.status, 401);
-  const response = await fetch(base + "/v1/tasks", {
-    headers: { authorization: "Bearer " + "a".repeat(40) }
+  const post = (route, body, token) => fetch(base + route, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) },
+    body: JSON.stringify(body)
   });
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { tasks: [] });
+  const get = (route, token) => fetch(base + route, {
+    headers: token ? { authorization: "Bearer " + token } : {}
+  });
+  assert.equal((await get("/v1/tasks")).status, 401);
+  const aliceRegistration = await post("/v1/auth/register", { username: "alice", password: "correct horse battery staple" });
+  assert.equal(aliceRegistration.status, 201);
+  const alice = await aliceRegistration.json();
+  assert.ok(alice.sessionToken);
+  const aliceTasks = await get("/v1/tasks", alice.sessionToken);
+  assert.equal(aliceTasks.status, 200);
+  assert.deepEqual(await aliceTasks.json(), { tasks: [] });
+  const aliceServers = await get("/v1/servers", alice.sessionToken);
+  assert.deepEqual(await aliceServers.json(), { servers: [{ id: "primary" }] });
+  const bobRegistration = await post("/v1/auth/register", { username: "bob", password: "another strong password" });
+  assert.equal(bobRegistration.status, 201);
+  const bob = await bobRegistration.json();
+  const bobServers = await get("/v1/servers", bob.sessionToken);
+  assert.deepEqual(await bobServers.json(), { servers: [{ id: "secondary" }] });
+  const logout = await post("/v1/auth/logout", {}, alice.sessionToken);
+  assert.equal(logout.status, 200);
+  assert.equal((await get("/v1/tasks", alice.sessionToken)).status, 401);
 });

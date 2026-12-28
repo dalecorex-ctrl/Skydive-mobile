@@ -2,6 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { TaskStore } from "./task-store.mjs";
+import { AuthStore } from "./auth-store.mjs";
 
 const json = (res, status, value) => {
   const body = JSON.stringify(value);
@@ -60,7 +61,9 @@ function getServers() {
     const u = new URL(s.url);
     if (u.protocol !== "https:") throw new Error("Every configured MCP endpoint must use HTTPS.");
     if (!/^[a-zA-Z0-9_-]{1,48}$/.test(s.id || "")) throw new Error("Invalid MCP server id.");
-    return { id: s.id, url: u.toString(), token: s.tokenEnv ? process.env[s.tokenEnv] : "" };
+    if (s.tenants !== undefined && !Array.isArray(s.tenants)) throw new Error("MCP server tenants must be an array.");
+    const tenants = Array.isArray(s.tenants) ? s.tenants.map((tenant) => String(tenant).trim().toLowerCase()).filter(Boolean) : null;
+    return { id: s.id, url: u.toString(), token: s.tokenEnv ? process.env[s.tokenEnv] : "", tenants };
   });
 }
 async function mcpRequest(server, method, params, session) {
@@ -101,8 +104,11 @@ function canonicalJson(value) {
 function digestArguments(value) {
   return crypto.createHash("sha256").update(canonicalJson(value)).digest("hex");
 }
-function serverById(id) {
-  const found = getServers().find((s) => s.id === id);
+function canAccessServer(server, user) {
+  return !server.tenants || server.tenants.includes(user.username) || server.tenants.includes(user.id);
+}
+function serverById(id, user) {
+  const found = getServers().find((s) => s.id === id && canAccessServer(s, user));
   if (!found) throw Object.assign(new Error("Unknown MCP server id"), { status: 404 });
   return found;
 }
@@ -158,8 +164,10 @@ async function generateTeacherAnswer(question) {
   return { answer: answer.trim().slice(0, 16000), model };
 }
 export function createServer() {
-  const apiToken = required("SKYDIVE_API_TOKEN");
   const approvalSecret = required("SKYDIVE_APPROVAL_SECRET");
+  const sessionTtlMs = Number(process.env.SESSION_TTL_MS || 604800000);
+  if (!Number.isFinite(sessionTtlMs) || sessionTtlMs <= 0) throw new Error("SESSION_TTL_MS must be a positive number.");
+  const authStore = new AuthStore(process.env.AUTH_STORE_PATH || "data/auth.json", { sessionTtlMs });
   const tasks = new TaskStore(process.env.TASK_STORE_PATH || "data/tasks.jsonl");
   const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean));
   const rate = new Map();
@@ -175,13 +183,31 @@ export function createServer() {
     if (now - bucket.start >= 60_000) { bucket.start = now; bucket.count = 0; }
     bucket.count++; rate.set(client, bucket);
     if (bucket.count > maxPerMinute) return json(res, 429, { error: "Rate limit exceeded" });
-    const auth = String(req.headers.authorization || "");
-    if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), apiToken)) return json(res, 401, { error: "Unauthorized" });
     try {
-      if (req.method === "GET" && req.url === "/v1/tasks") return json(res, 200, { tasks: tasks.list() });
+      if (req.method === "POST" && req.url === "/v1/auth/register") {
+        const body = await readBody(req);
+        return json(res, 201, authStore.register(body.username, body.password));
+      }
+      if (req.method === "POST" && req.url === "/v1/auth/login") {
+        const body = await readBody(req);
+        return json(res, 200, authStore.login(body.username, body.password));
+      }
+      const auth = String(req.headers.authorization || "");
+      const session = auth.startsWith("Bearer ") ? authStore.authenticate(auth.slice(7)) : null;
+      if (!session) return json(res, 401, { error: "Unauthorized" });
+      if (req.method === "POST" && req.url === "/v1/auth/logout") {
+        authStore.revoke(auth.slice(7));
+        return json(res, 200, { ok: true });
+      }
+      if (req.method === "GET" && req.url === "/v1/auth/me") return json(res, 200, { user: session.user });
+      if (req.method === "GET" && req.url === "/v1/servers") {
+        const servers = getServers().filter((server) => canAccessServer(server, session.user));
+        return json(res, 200, { servers: servers.map(({ id }) => ({ id })) });
+      }
+      if (req.method === "GET" && req.url === "/v1/tasks") return json(res, 200, { tasks: tasks.list(session.user.id) });
       const taskMatch = req.url.match(/^\/v1\/tasks\/([0-9a-fA-F-]{36})$/);
       if (req.method === "GET" && taskMatch) {
-        const task = tasks.get(taskMatch[1]);
+        const task = tasks.get(taskMatch[1], session.user.id);
         if (!task) return json(res, 404, { error: "Task not found" });
         return json(res, 200, { task });
       }
@@ -193,13 +219,13 @@ export function createServer() {
         return json(res, 200, { answer: generated.answer, model: generated.model, generatedAt: new Date().toISOString() });
       }
       if (req.url === "/v1/servers") {
-        const servers = getServers();
+        const servers = getServers().filter((server) => canAccessServer(server, session.user));
         return json(res, 200, { servers: servers.map(({ id }) => ({ id })) });
       }
       if (req.url === "/v1/plan") {
         const instruction = String(body.instruction || "").trim();
         if (!instruction || instruction.length > 4000) return json(res, 400, { error: "instruction must be 1–4000 characters" });
-        const server = serverById(String(body.serverId || ""));
+        const server = serverById(String(body.serverId || ""), session.user);
         const tools = await listTools(server);
         const message = await askModel(instruction, tools);
         const call = message.tool_calls?.[0]?.function;
@@ -208,7 +234,7 @@ export function createServer() {
         const tool = tools.find((t) => t.name === call.name);
         if (!tool) throw new Error("Planner selected a tool that is not exposed by the configured MCP server.");
         const argumentDigest = digestArguments(args);
-        const task = tasks.create({ serverId: server.id, toolName: tool.name, argumentDigest });
+        const task = tasks.create({ tenantId: session.user.id, serverId: server.id, toolName: tool.name, argumentDigest });
         const approvalToken = issueApproval({ taskId: task.id, serverId: server.id, toolName: tool.name, arguments: args }, approvalSecret);
         return json(res, 200, { type: "approval_required", taskId: task.id, serverId: server.id, toolName: tool.name, description: tool.description || "", arguments: args, approvalToken });
       }
@@ -217,24 +243,24 @@ export function createServer() {
         if (!approval || !approval.taskId || approval.serverId !== body.serverId || approval.toolName !== body.toolName ||
             canonicalJson(approval.arguments) !== canonicalJson(body.arguments || {}))
           return json(res, 403, { error: "Missing, expired, or mismatched approval token. Plan again and approve the exact action." });
-        const task = tasks.get(approval.taskId);
+        const task = tasks.get(approval.taskId, session.user.id);
         if (!task || task.serverId !== approval.serverId || task.toolName !== approval.toolName ||
             task.argumentDigest !== digestArguments(body.arguments || {}))
           return json(res, 403, { error: "Task approval does not match the requested action." });
         if (task.status !== "approval_required") return json(res, 409, { error: "Task is not awaiting approval." });
-        const server = serverById(approval.serverId);
+        const server = serverById(approval.serverId, session.user);
         if (!consumeApproval(body.approvalToken, approvalSecret)) return json(res, 403, { error: "Approval token was already used." });
-        tasks.start(task.id);
+        tasks.start(task.id, session.user.id);
         try {
           const tools = await listTools(server);
           if (!tools.some((t) => t.name === approval.toolName)) {
             throw Object.assign(new Error("The approved tool is no longer available."), { status: 409 });
           }
           const result = await executeTool(server, approval.toolName, approval.arguments);
-          tasks.complete(task.id);
+          tasks.complete(task.id, session.user.id);
           return json(res, 200, { ok: true, taskId: task.id, result });
         } catch (error) {
-          tasks.fail(task.id, error.message);
+          tasks.fail(task.id, session.user.id, error.message);
           throw error;
         }
       }

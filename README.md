@@ -17,6 +17,7 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 - Voice/text instruction planning through a server-side model provider.
 - Signed, expiring approval token required before the backend executes an AI-proposed MCP tool call.
 - File-backed backend task history with task IDs, approval/running/completed/failed/interrupted states, and authenticated task lookup; raw tool arguments and results are not persisted.
+- Per-user registration, login, revocable sessions, and tenant-scoped backend tasks and MCP server access.
 - Offline-first teacher-answer cache: teacher-generated answers are saved in private on-device SQLite storage and can be retrieved without internet.
 
 ## Build
@@ -44,17 +45,19 @@ The cancel control disconnects the active Android HTTP connection. This is best-
 
 A reference Node.js backend is included in `backend/`. It connects the Android voice/text command to a server-side model planner and an allowlisted MCP server. The planner proposes at most one tool call; it does not execute during planning. The Android app displays the exact tool and arguments and requires explicit approval. The backend issues a five-minute signed approval token and verifies it before execution. See `backend/README.md` and `backend/.env.example`.
 
-The Android backend URL and server ID are saved locally. The backend bearer token is entered at runtime and is not saved by the app. The backend stores model-provider and MCP credentials in its server environment.
+Create a user with `POST /v1/auth/register` and use the returned `sessionToken` as the backend bearer token. The previous shared `SKYDIVE_API_TOKEN` is no longer accepted.
+
+The Android backend URL and server ID are saved locally. The backend session token is entered at runtime and is not saved by the app. The backend stores model-provider and MCP credentials in its server environment.
 
 ## Limitations
 
-The included backend is a single-tenant reference implementation using one shared API bearer token. It is not production multi-user authentication. Before public deployment, add per-user identity, tenant isolation, revocable user sessions, production-grade audit storage, secret rotation, and per-user quotas. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. The backend task store is audit history, not a durable job queue. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
+The included backend uses file-backed per-user accounts and sessions with tenant-scoped tasks and MCP server access. It is still a reference implementation, not a production identity provider. Before public deployment, add hardened user/session storage, production-grade audit storage, secret rotation, per-user quotas, and operational monitoring. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. The backend task store is audit history, not a durable job queue. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
 
 This client handles JSON and basic SSE data responses for Streamable HTTP. It does not implement legacy stdio or legacy HTTP+SSE transports.
 
 ## Security
 
-Use only MCP endpoints you control or trust. HTTPS is mandatory. Review tool descriptions and arguments before approval. Do not paste passwords or API keys into tool arguments. The local history stores tool names and outcomes, not arguments or returned data. Multi-user isolation, encrypted server-side secret storage, server-side audit trails, and remote computer execution belong in a separately secured backend and are not included in this Android app.
+Use only MCP endpoints you control or trust. HTTPS is mandatory. Review tool descriptions and arguments before approval. Do not paste passwords or API keys into tool arguments. The local history stores tool names and outcomes, not arguments or returned data. The Android app does not implement server-side identity, encrypted server-side secret storage, or remote computer execution; those belong to the separately secured backend. The reference backend now provides per-user sessions and tenant-scoped task/server access, but its file-backed stores still require production hardening.
 
 ## Backend tests
 
