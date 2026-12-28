@@ -1,6 +1,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { TaskStore } from "./task-store.mjs";
 
 const json = (res, status, value) => {
   const body = JSON.stringify(value);
@@ -97,6 +98,9 @@ function canonicalJson(value) {
   if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
   return JSON.stringify(value);
 }
+function digestArguments(value) {
+  return crypto.createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
 function serverById(id) {
   const found = getServers().find((s) => s.id === id);
   if (!found) throw Object.assign(new Error("Unknown MCP server id"), { status: 404 });
@@ -156,6 +160,7 @@ async function generateTeacherAnswer(question) {
 export function createServer() {
   const apiToken = required("SKYDIVE_API_TOKEN");
   const approvalSecret = required("SKYDIVE_APPROVAL_SECRET");
+  const tasks = new TaskStore(process.env.TASK_STORE_PATH || "data/tasks.jsonl");
   const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean));
   const rate = new Map();
   const maxPerMinute = Math.max(5, Number(process.env.MAX_REQUESTS_PER_MINUTE || 60));
@@ -173,6 +178,13 @@ export function createServer() {
     const auth = String(req.headers.authorization || "");
     if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), apiToken)) return json(res, 401, { error: "Unauthorized" });
     try {
+      if (req.method === "GET" && req.url === "/v1/tasks") return json(res, 200, { tasks: tasks.list() });
+      const taskMatch = req.url.match(/^\/v1\/tasks\/([0-9a-fA-F-]{36})$/);
+      if (req.method === "GET" && taskMatch) {
+        const task = tasks.get(taskMatch[1]);
+        if (!task) return json(res, 404, { error: "Task not found" });
+        return json(res, 200, { task });
+      }
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
       const body = await readBody(req);
       if (req.url === "/v1/teach") {
@@ -195,19 +207,36 @@ export function createServer() {
         let args; try { args = JSON.parse(call.arguments || "{}"); } catch { throw new Error("Planner returned invalid tool arguments."); }
         const tool = tools.find((t) => t.name === call.name);
         if (!tool) throw new Error("Planner selected a tool that is not exposed by the configured MCP server.");
-        const approvalToken = issueApproval({ serverId: server.id, toolName: tool.name, arguments: args }, approvalSecret);
-        return json(res, 200, { type: "approval_required", serverId: server.id, toolName: tool.name, description: tool.description || "", arguments: args, approvalToken });
+        const argumentDigest = digestArguments(args);
+        const task = tasks.create({ serverId: server.id, toolName: tool.name, argumentDigest });
+        const approvalToken = issueApproval({ taskId: task.id, serverId: server.id, toolName: tool.name, arguments: args }, approvalSecret);
+        return json(res, 200, { type: "approval_required", taskId: task.id, serverId: server.id, toolName: tool.name, description: tool.description || "", arguments: args, approvalToken });
       }
       if (req.url === "/v1/execute") {
-        const approval = consumeApproval(body.approvalToken, approvalSecret);
-        if (!approval || approval.serverId !== body.serverId || approval.toolName !== body.toolName ||
+        const approval = verifyApproval(body.approvalToken, approvalSecret);
+        if (!approval || !approval.taskId || approval.serverId !== body.serverId || approval.toolName !== body.toolName ||
             canonicalJson(approval.arguments) !== canonicalJson(body.arguments || {}))
           return json(res, 403, { error: "Missing, expired, or mismatched approval token. Plan again and approve the exact action." });
+        const task = tasks.get(approval.taskId);
+        if (!task || task.serverId !== approval.serverId || task.toolName !== approval.toolName ||
+            task.argumentDigest !== digestArguments(body.arguments || {}))
+          return json(res, 403, { error: "Task approval does not match the requested action." });
+        if (task.status !== "approval_required") return json(res, 409, { error: "Task is not awaiting approval." });
         const server = serverById(approval.serverId);
-        const tools = await listTools(server);
-        if (!tools.some((t) => t.name === approval.toolName)) return json(res, 409, { error: "The approved tool is no longer available." });
-        const result = await executeTool(server, approval.toolName, approval.arguments);
-        return json(res, 200, { ok: true, result });
+        if (!consumeApproval(body.approvalToken, approvalSecret)) return json(res, 403, { error: "Approval token was already used." });
+        tasks.start(task.id);
+        try {
+          const tools = await listTools(server);
+          if (!tools.some((t) => t.name === approval.toolName)) {
+            throw Object.assign(new Error("The approved tool is no longer available."), { status: 409 });
+          }
+          const result = await executeTool(server, approval.toolName, approval.arguments);
+          tasks.complete(task.id);
+          return json(res, 200, { ok: true, taskId: task.id, result });
+        } catch (error) {
+          tasks.fail(task.id, error.message);
+          throw error;
+        }
       }
       return json(res, 404, { error: "Route not found" });
     } catch (error) {

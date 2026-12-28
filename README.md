@@ -16,6 +16,7 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 - Optional SKYDALE AI backend connection from the Android UI.
 - Voice/text instruction planning through a server-side model provider.
 - Signed, expiring approval token required before the backend executes an AI-proposed MCP tool call.
+- File-backed backend task history with task IDs, approval/running/completed/failed/interrupted states, and authenticated task lookup; raw tool arguments and results are not persisted.
 - Offline-first teacher-answer cache: teacher-generated answers are saved in private on-device SQLite storage and can be retrieved without internet.
 
 ## Build
@@ -47,7 +48,7 @@ The Android backend URL and server ID are saved locally. The backend bearer toke
 
 ## Limitations
 
-The included backend is a single-tenant reference implementation using one shared API bearer token. It is not production multi-user authentication. Before public deployment, add per-user identity, tenant isolation, revocable user sessions, persistent audit storage, secret rotation, and per-user quotas. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
+The included backend is a single-tenant reference implementation using one shared API bearer token. It is not production multi-user authentication. Before public deployment, add per-user identity, tenant isolation, revocable user sessions, production-grade audit storage, secret rotation, and per-user quotas. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. The backend task store is audit history, not a durable job queue. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
 
 This client handles JSON and basic SSE data responses for Streamable HTTP. It does not implement legacy stdio or legacy HTTP+SSE transports.
 
