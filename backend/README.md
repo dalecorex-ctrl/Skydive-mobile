@@ -29,17 +29,17 @@ All routes except `GET /health` and the register/login endpoints require a valid
 - `GET /v1/servers`: returns MCP server IDs available to the current user. `POST /v1/servers` remains supported.
 - `POST /v1/teach`: body `{"question":"..."}`. Calls the configured teacher model and returns a self-contained answer and model name. The Android app stores eligible answers in its private local SQLite cache so they can be retrieved later without a network connection.
 - `POST /v1/plan`: body `{"serverId":"primary","instruction":"..."}`. The model may return a plain message or one proposed MCP tool call. A tool call returns a `taskId` and a five-minute, HMAC-signed approval token bound to that task. Nothing executes during planning.
-- `POST /v1/execute`: requires the exact `serverId`, `toolName`, `arguments`, and `approvalToken` returned by planning. The backend rechecks task ownership, server access, and the tool before calling it, then records completion or failure.
+- `POST /v1/execute`: requires the exact `serverId`, `toolName`, `arguments`, and `approvalToken` returned by planning. The backend rechecks task ownership and server access, queues the action, and returns HTTP 202 with `taskId` and `status: queued`. A background worker executes it and records completion or failure.
 - `GET /v1/tasks`: returns the 100 most recent tasks for the current user.
-- `GET /v1/tasks/:id`: returns one task only if it belongs to the current user.
+- `GET /v1/tasks/:id`: returns one task only if it belongs to the current user. Completed tasks include the decrypted result for the owning user; encrypted arguments and results are not exposed.
 
 ## Security boundaries
 
-The approval token binds the exact proposed action and task and expires after five minutes. Execution also requires the owning user's session. It is not a replacement for device pairing or production authorization. Users, sessions, tasks, and task transitions are stored in file-backed reference stores. This is not a production database. Before public deployment, add hardened user/session storage, audit retention, secret rotation, per-user quotas, and operational monitoring.
+The approval token binds the exact proposed action and task and expires after five minutes. Execution also requires the owning user's session. It is not a replacement for device pairing or production authorization. Users, sessions, tasks, and task transitions are stored in file-backed reference stores. This is not a production database. Task arguments and results are encrypted at rest with AES-256-GCM using a key derived from `SKYDIVE_APPROVAL_SECRET`. Before public deployment, add hardened user/session storage, audit retention, secret rotation, per-user quotas, and operational monitoring.
 
 Task and MCP server access are tenant-scoped. A user cannot list or execute another user's tasks. MCP server entries with `tenants` are visible only to listed usernames or user IDs; entries without `tenants` remain shared reference servers.
 
-The MCP integration currently supports Streamable HTTP over HTTPS and one tool action per plan. The task store is audit history, not a durable job queue. It does not implement multi-step autonomous loops, resumable jobs, worker pairing, browser automation, screenshots, or guaranteed remote cancellation. Tool results are returned to the caller and should be treated as untrusted data.
+The MCP integration currently supports Streamable HTTP over HTTPS and one tool action per plan. Queued backend MCP actions survive backend restart; running actions are marked interrupted rather than automatically resumed. The worker runs in one backend process and is not a remote computer worker queue. It does not implement multi-step autonomous loops, worker pairing, browser automation, screenshots, or guaranteed remote cancellation. Tool results are returned to the owning user and should be treated as untrusted data.
 
 ## Offline teacher-answer cache
 

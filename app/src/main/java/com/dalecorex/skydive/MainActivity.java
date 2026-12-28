@@ -248,11 +248,22 @@ public class MainActivity extends Activity {
         appendLog("Executing approved AI plan: " + toolName);
         executor.execute(() -> {
             try {
-                JSONObject response = new AgentBackendClient(backendUrl, token).execute(serverId, toolName, args, approvalToken);
+                AgentBackendClient client = new AgentBackendClient(backendUrl, token);
+                JSONObject response = client.execute(serverId, toolName, args, approvalToken);
+                String taskId = response.optString("taskId");
+                if (taskId.isEmpty()) throw new Exception("Backend did not return a task ID");
+                TaskHistory.add(this, toolName, "QUEUED", "Backend accepted durable task " + taskId);
+                runOnUiThread(() -> appendLog("Approved action queued: " + toolName));
+                JSONObject task = pollTask(client, taskId);
+                String status = task.optString("status");
+                if ("failed".equals(status) || "interrupted".equals(status)) {
+                    throw new Exception(task.optString("error", "Task " + status));
+                }
+                if (!"completed".equals(status)) throw new Exception("Task did not complete: " + status);
                 TaskHistory.add(this, toolName, "COMPLETED", "Backend reported tool completion");
                 runOnUiThread(() -> {
                     requestRunning = false;
-                    appendLog("AI tool result:\n" + response.optJSONObject("result"));
+                    appendLog("AI tool result:\n" + task.optJSONObject("result"));
                     speakResult("Approved action completed.");
                 });
             } catch (Exception error) {
@@ -260,6 +271,17 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { requestRunning = false; appendLog("AI tool execution failed: " + error.getMessage()); });
             }
         });
+    }
+
+    private JSONObject pollTask(AgentBackendClient client, String taskId) throws Exception {
+        long deadline = System.currentTimeMillis() + 65000;
+        while (System.currentTimeMillis() < deadline) {
+            JSONObject task = client.task(taskId);
+            String status = task.optString("status");
+            if ("completed".equals(status) || "failed".equals(status) || "interrupted".equals(status)) return task;
+            Thread.sleep(1000);
+        }
+        throw new Exception("Timed out waiting for task " + taskId);
     }
 
     private void connectMcp() {

@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { TaskStore } from "./task-store.mjs";
 import { AuthStore } from "./auth-store.mjs";
+import { TaskWorker } from "./task-worker.mjs";
+import { encryptPayload, decryptPayload } from "./payload-crypto.mjs";
 
 const json = (res, status, value) => {
   const body = JSON.stringify(value);
@@ -112,6 +114,20 @@ function serverById(id, user) {
   if (!found) throw Object.assign(new Error("Unknown MCP server id"), { status: 404 });
   return found;
 }
+function publicTask(task, secret) {
+  if (!task) return null;
+  const safe = { ...task };
+  delete safe.encryptedArguments;
+  delete safe.encryptedResult;
+  if (task.encryptedResult) {
+    try {
+      safe.result = decryptPayload(task.encryptedResult, secret);
+    } catch {
+      safe.resultError = "Stored result could not be decrypted";
+    }
+  }
+  return safe;
+}
 async function askModel(instruction, tools) {
   if (!process.env.OPENAI_API_KEY) throw Object.assign(new Error("AI planner is not configured on the backend."), { status: 503 });
   const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
@@ -169,6 +185,15 @@ export function createServer() {
   if (!Number.isFinite(sessionTtlMs) || sessionTtlMs <= 0) throw new Error("SESSION_TTL_MS must be a positive number.");
   const authStore = new AuthStore(process.env.AUTH_STORE_PATH || "data/auth.json", { sessionTtlMs });
   const tasks = new TaskStore(process.env.TASK_STORE_PATH || "data/tasks.jsonl");
+  const worker = new TaskWorker({
+    tasks,
+    getUser: (tenantId) => authStore.getUser(tenantId),
+    getServer: (serverId, user) => serverById(serverId, user),
+    listTools,
+    executeTool,
+    decryptPayload: (payload) => decryptPayload(payload, approvalSecret),
+    encryptPayload: (value) => encryptPayload(value, approvalSecret)
+  });
   const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean));
   const rate = new Map();
   const maxPerMinute = Math.max(5, Number(process.env.MAX_REQUESTS_PER_MINUTE || 60));
@@ -204,12 +229,14 @@ export function createServer() {
         const servers = getServers().filter((server) => canAccessServer(server, session.user));
         return json(res, 200, { servers: servers.map(({ id }) => ({ id })) });
       }
-      if (req.method === "GET" && req.url === "/v1/tasks") return json(res, 200, { tasks: tasks.list(session.user.id) });
+      if (req.method === "GET" && req.url === "/v1/tasks") {
+        return json(res, 200, { tasks: tasks.list(session.user.id).map((task) => publicTask(task, approvalSecret)) });
+      }
       const taskMatch = req.url.match(/^\/v1\/tasks\/([0-9a-fA-F-]{36})$/);
       if (req.method === "GET" && taskMatch) {
         const task = tasks.get(taskMatch[1], session.user.id);
         if (!task) return json(res, 404, { error: "Task not found" });
-        return json(res, 200, { task });
+        return json(res, 200, { task: publicTask(task, approvalSecret) });
       }
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
       const body = await readBody(req);
@@ -234,7 +261,8 @@ export function createServer() {
         const tool = tools.find((t) => t.name === call.name);
         if (!tool) throw new Error("Planner selected a tool that is not exposed by the configured MCP server.");
         const argumentDigest = digestArguments(args);
-        const task = tasks.create({ tenantId: session.user.id, serverId: server.id, toolName: tool.name, argumentDigest });
+        const encryptedArguments = encryptPayload(args, approvalSecret);
+        const task = tasks.create({ tenantId: session.user.id, serverId: server.id, toolName: tool.name, argumentDigest, encryptedArguments });
         const approvalToken = issueApproval({ taskId: task.id, serverId: server.id, toolName: tool.name, arguments: args }, approvalSecret);
         return json(res, 200, { type: "approval_required", taskId: task.id, serverId: server.id, toolName: tool.name, description: tool.description || "", arguments: args, approvalToken });
       }
@@ -248,27 +276,20 @@ export function createServer() {
             task.argumentDigest !== digestArguments(body.arguments || {}))
           return json(res, 403, { error: "Task approval does not match the requested action." });
         if (task.status !== "approval_required") return json(res, 409, { error: "Task is not awaiting approval." });
-        const server = serverById(approval.serverId, session.user);
+        serverById(approval.serverId, session.user);
+        if (!task.encryptedArguments) return json(res, 409, { error: "Task has no durable execution payload. Plan again." });
         if (!consumeApproval(body.approvalToken, approvalSecret)) return json(res, 403, { error: "Approval token was already used." });
-        tasks.start(task.id, session.user.id);
-        try {
-          const tools = await listTools(server);
-          if (!tools.some((t) => t.name === approval.toolName)) {
-            throw Object.assign(new Error("The approved tool is no longer available."), { status: 409 });
-          }
-          const result = await executeTool(server, approval.toolName, approval.arguments);
-          tasks.complete(task.id, session.user.id);
-          return json(res, 200, { ok: true, taskId: task.id, result });
-        } catch (error) {
-          tasks.fail(task.id, session.user.id, error.message);
-          throw error;
-        }
+        tasks.queue(task.id, session.user.id);
+        void worker.process();
+        return json(res, 202, { ok: true, taskId: task.id, status: "queued" });
       }
       return json(res, 404, { error: "Route not found" });
     } catch (error) {
       return json(res, error.status || 502, { error: error.message || "Request failed" });
     }
   });
+  server.on("listening", () => worker.start());
+  server.on("close", () => worker.stop());
   return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

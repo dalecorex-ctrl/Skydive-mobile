@@ -24,4 +24,4 @@ The Android app must never pretend that a remote computer is controlled merely b
 
 ## Current status
 
-This document defines the integration contract only. No computer worker, browser driver, screen streamer, pairing flow, or durable worker queue is included yet. Those features must be implemented and tested as a separately installed computer-side service before SkyDive can claim remote computer control.
+This document defines the remote computer integration contract only. The backend now has a durable queue for approved MCP tool actions, but no computer worker, browser driver, screen streamer, pairing flow, or durable remote computer worker queue is included yet. Those features must be implemented and tested as a separately installed computer-side service before SkyDive can claim remote computer control.

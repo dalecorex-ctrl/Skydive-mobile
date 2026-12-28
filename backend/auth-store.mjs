@@ -140,6 +140,11 @@ export class AuthStore {
     return { user: publicUser(user), sessionToken: session.token, expiresAt: session.expiresAt };
   }
 
+  getUser(id) {
+    const user = this.users.get(id);
+    return user ? publicUser(user) : null;
+  }
+
   authenticate(token) {
     if (typeof token !== "string" || token.length < 32 || token.length > 8192) return null;
     const tokenHash = hashToken(token);

@@ -42,29 +42,45 @@ public final class AgentBackendClient {
         return post("/v1/execute", body);
     }
 
+    public JSONObject task(String taskId) throws Exception {
+        return request("GET", "/v1/tasks/" + taskId, null);
+    }
+
     private JSONObject post(String path, JSONObject body) throws Exception {
+        return request("POST", path, body);
+    }
+
+    private JSONObject request(String method, String path, JSONObject body) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(baseUrl + path).toURL().openConnection();
         try {
-            connection.setRequestMethod("POST");
+            connection.setRequestMethod(method);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(65000);
-            connection.setDoOutput(true);
             connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
-            connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
-            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            connection.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(bytes.length);
+                try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+            }
             int status = connection.getResponseCode();
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             if (stream != null) {
-                try (InputStream in = stream) { byte[] chunk = new byte[4096]; int count; while ((count = in.read(chunk)) != -1) buffer.write(chunk, 0, count); }
+                try (InputStream in = stream) {
+                    byte[] chunk = new byte[4096];
+                    int count;
+                    while ((count = in.read(chunk)) != -1) buffer.write(chunk, 0, count);
+                }
             }
             String response = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
             JSONObject result = response.isEmpty() ? new JSONObject() : new JSONObject(response);
             if (status < 200 || status >= 300) throw new Exception(result.optString("error", "Backend HTTP " + status));
             return result;
-        } finally { connection.disconnect(); }
+        } finally {
+            connection.disconnect();
+        }
     }
 }

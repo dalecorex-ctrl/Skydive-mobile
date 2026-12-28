@@ -18,6 +18,7 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 - Signed, expiring approval token required before the backend executes an AI-proposed MCP tool call.
 - File-backed backend task history with task IDs, approval/running/completed/failed/interrupted states, and authenticated task lookup; raw tool arguments and results are not persisted.
 - Per-user registration, login, revocable sessions, and tenant-scoped backend tasks and MCP server access.
+- Durable backend queue for approved MCP actions with encrypted arguments/results and Android task polling.
 - Offline-first teacher-answer cache: teacher-generated answers are saved in private on-device SQLite storage and can be retrieved without internet.
 
 ## Build
@@ -39,11 +40,11 @@ APK: app/build/outputs/apk/debug/app-debug.apk
 
 ## Cancellation behavior
 
-The cancel control disconnects the active Android HTTP connection. This is best-effort client-side cancellation only. It cannot guarantee that the remote MCP server stopped work after receiving the request. A server-side cancellation protocol and durable task orchestration are not implemented.
+The cancel control disconnects the active Android HTTP connection. This is best-effort client-side cancellation only. It cannot guarantee that the remote MCP server stopped work after receiving the request. A server-side cancellation protocol and remote computer task orchestration are not implemented; queued backend MCP actions cannot yet be cancelled.
 
 ## AI backend
 
-A reference Node.js backend is included in `backend/`. It connects the Android voice/text command to a server-side model planner and an allowlisted MCP server. The planner proposes at most one tool call; it does not execute during planning. The Android app displays the exact tool and arguments and requires explicit approval. The backend issues a five-minute signed approval token and verifies it before execution. See `backend/README.md` and `backend/.env.example`.
+A reference Node.js backend is included in `backend/`. It connects the Android voice/text command to a server-side model planner and an allowlisted MCP server. The planner proposes at most one tool call; it does not execute during planning. The Android app displays the exact tool and arguments and requires explicit approval. The backend issues a five-minute signed approval token and verifies it before execution. Approved backend actions are queued, and the Android app polls the task until completion. See `backend/README.md` and `backend/.env.example`.
 
 Create a user with `POST /v1/auth/register` and use the returned `sessionToken` as the backend bearer token. The previous shared `SKYDIVE_API_TOKEN` is no longer accepted.
 
@@ -51,7 +52,7 @@ The Android backend URL and server ID are saved locally. The backend session tok
 
 ## Limitations
 
-The included backend uses file-backed per-user accounts and sessions with tenant-scoped tasks and MCP server access. It is still a reference implementation, not a production identity provider. Before public deployment, add hardened user/session storage, production-grade audit storage, secret rotation, per-user quotas, and operational monitoring. The planner currently selects at most one tool action per request; multi-step agent loops and durable resumable jobs are not implemented. The backend task store is audit history, not a durable job queue. There is no paired remote browser/computer worker, live screen streaming, device pairing, background task execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
+The included backend uses file-backed per-user accounts and sessions with tenant-scoped tasks and MCP server access. It is still a reference implementation, not a production identity provider. Before public deployment, add hardened user/session storage, production-grade audit storage, secret rotation, per-user quotas, and operational monitoring. The planner currently selects at most one tool action per request; multi-step agent loops are not implemented. Queued backend MCP actions survive restart, but running actions are marked interrupted. The backend worker is single-process and is not a remote computer worker queue. There is no paired remote browser/computer worker, live screen streaming, device pairing, background remote computer execution, or guaranteed remote cancellation. A connected MCP server exposes only the capabilities that server implements.
 
 This client handles JSON and basic SSE data responses for Streamable HTTP. It does not implement legacy stdio or legacy HTTP+SSE transports.
 

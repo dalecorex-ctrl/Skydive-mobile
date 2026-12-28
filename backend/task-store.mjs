@@ -50,7 +50,7 @@ export class TaskStore {
     this.tasks.set(task.id, task);
   }
 
-  create({ tenantId, serverId, toolName, argumentDigest }) {
+  create({ tenantId, serverId, toolName, argumentDigest, encryptedArguments }) {
     const now = new Date().toISOString();
     const task = {
       id: crypto.randomUUID(),
@@ -58,6 +58,7 @@ export class TaskStore {
       serverId,
       toolName,
       argumentDigest,
+      encryptedArguments,
       status: "approval_required",
       createdAt: now,
       updatedAt: now
@@ -79,21 +80,36 @@ export class TaskStore {
       .slice(0, 100);
   }
 
-  start(id, tenantId) {
+  listQueued() {
+    return [...this.tasks.values()]
+      .filter((task) => task.status === "queued")
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  queue(id, tenantId) {
     const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
     if (task.status !== "approval_required") throw new Error("Task is not awaiting approval");
+    const updated = { ...task, status: "queued", updatedAt: new Date().toISOString() };
+    this.append("task.queued", updated);
+    return updated;
+  }
+
+  start(id, tenantId) {
+    const task = this.get(id, tenantId);
+    if (!task) throw new Error("Task not found");
+    if (task.status !== "queued") throw new Error("Task is not queued");
     const updated = { ...task, status: "running", updatedAt: new Date().toISOString() };
     this.append("task.started", updated);
     return updated;
   }
 
-  complete(id, tenantId) {
+  complete(id, tenantId, encryptedResult) {
     const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
     if (task.status !== "running") throw new Error("Task is not running");
     const now = new Date().toISOString();
-    const updated = { ...task, status: "completed", updatedAt: now, completedAt: now };
+    const updated = { ...task, status: "completed", encryptedResult, updatedAt: now, completedAt: now };
     this.append("task.completed", updated);
     return updated;
   }
@@ -101,7 +117,7 @@ export class TaskStore {
   fail(id, tenantId, error) {
     const task = this.get(id, tenantId);
     if (!task) throw new Error("Task not found");
-    if (task.status !== "running") throw new Error("Task is not running");
+    if (task.status !== "queued" && task.status !== "running") throw new Error("Task is not queued or running");
     const now = new Date().toISOString();
     const updated = {
       ...task,
