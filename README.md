@@ -5,6 +5,7 @@ Android voice-first companion for connecting to trusted Model Context Protocol (
 ## Implemented foundation
 
 - Native Android Kotlin app; no WebView wrapper.
+- Offline Piper text-to-speech and Vosk speech-to-text models embedded in the Android APK.
 - Kotlin Multiplatform JavaScript web client for backend planning and teacher answers.
 - Voice capture through Android speech recognition and spoken status through Android TextToSpeech.
 - MCP Streamable HTTP initialization, session ID handling, tool discovery, and tool calls.
@@ -31,6 +32,8 @@ Requires JDK 17, Android SDK 35, Gradle 8.7, and Kotlin 2.0.21.
 
 APK: app/build/outputs/apk/debug/app-debug.apk
 Web: `web/index.html` and `web/build/dist/js/productionExecutable/skydale-web.js`. Serve the `web/` directory after building.
+
+The first build downloads the offline Piper and Vosk audio models. See `docs/OFFLINE_AUDIO.md` for model sources and runtime behavior.
 
 ## Connect
 

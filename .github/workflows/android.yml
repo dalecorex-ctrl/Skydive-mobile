@@ -71,6 +71,16 @@ jobs:
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libskydive_jni.so"
           unzip -t "$APK"
           echo "Verified ARM64 Blood core, JNI symbols, dependency, and APK packaging."
+      - name: Verify offline audio models
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          unzip -l "$APK" | grep -q "assets/piper/en_US-lessac-low.onnx"
+          unzip -l "$APK" | grep -q "assets/model-en-us/am/final.mdl"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libvosk.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libsherpa-onnx-jni.so"
+          echo "Verified offline Piper and Vosk models and native libraries in APK."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

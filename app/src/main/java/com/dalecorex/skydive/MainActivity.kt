@@ -3,12 +3,9 @@ package com.dalecorex.skydive
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
-import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -21,16 +18,15 @@ import android.widget.Spinner
 import android.widget.TextView
 import org.json.JSONObject
 import java.util.ArrayList
-import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     companion object {
-        private const val REQUEST_SPEECH = 41
         private const val REQUEST_AUDIO = 42
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val audioExecutor = Executors.newSingleThreadExecutor()
     private val mcp = McpClient()
     private lateinit var teacherCache: TeacherAnswerCache
     private val availableTools = ArrayList<JSONObject>()
@@ -43,18 +39,15 @@ class MainActivity : Activity() {
     private lateinit var toolsSpinner: Spinner
     private lateinit var statusText: TextView
     private lateinit var logText: TextView
-    private lateinit var tts: TextToSpeech
-    private var ttsReady = false
+    private lateinit var piperTts: PiperTts
+    private lateinit var audioPlayer: AudioPlayer
+    private lateinit var offlineSpeech: OfflineSpeechRecognizer
     @Volatile private var cancelRequested = false
     @Volatile private var requestRunning = false
     @Volatile private var activeToolName = ""
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        tts = TextToSpeech(this) { result ->
-            ttsReady = result == TextToSpeech.SUCCESS
-            if (ttsReady) tts.setLanguage(Locale.getDefault())
-        }
         teacherCache = TeacherAnswerCache(this)
         buildScreen()
         endpointInput.setText(getPreferences(MODE_PRIVATE).getString("mcp_endpoint", ""))
@@ -62,6 +55,46 @@ class MainActivity : Activity() {
         serverIdInput.setText(getPreferences(MODE_PRIVATE).getString("backend_server_id", "primary"))
         appendLog("SKYDALE is ready. Connect an MCP server to discover tools.")
         appendLog("Blood native core: " + (if (NativeCore.isNativeAvailable()) "loaded" else "Kotlin fallback") + ".")
+        piperTts = PiperTts(this)
+        audioPlayer = AudioPlayer()
+        offlineSpeech = OfflineSpeechRecognizer(this, object : OfflineSpeechRecognizer.Listener {
+            override fun onReady() {
+                runOnUiThread { appendLog("Offline Vosk speech model ready.") }
+            }
+
+            override fun onTranscript(text: String) {
+                runOnUiThread {
+                    commandInput.setText(text)
+                    appendLog("Offline transcript: $text")
+                    requestRunning = false
+                }
+            }
+
+            override fun onPartial(text: String) {
+            }
+
+            override fun onError(message: String) {
+                runOnUiThread {
+                    appendLog("Offline speech error: $message")
+                    requestRunning = false
+                }
+            }
+
+            override fun onTimeout() {
+                runOnUiThread {
+                    appendLog("Offline speech recognition timed out.")
+                    requestRunning = false
+                }
+            }
+        })
+        audioExecutor.execute {
+            try {
+                piperTts.initialize()
+                runOnUiThread { appendLog("Offline Piper TTS model ready.") }
+            } catch (error: Exception) {
+                runOnUiThread { appendLog("Offline Piper TTS initialization failed: ${error.message}") }
+            }
+        }
     }
 
     private fun buildScreen() {
@@ -339,25 +372,23 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
             return
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your SKYDALE instruction")
-        try {
-            startActivityForResult(intent, REQUEST_SPEECH)
-        } catch (error: Exception) {
-            appendLog("Speech recognition is unavailable on this device.")
+        if (!offlineSpeech.isReady) {
+            appendLog("Offline Vosk speech model is still loading.")
+            return
         }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_SPEECH && resultCode == RESULT_OK && data != null) {
-            val results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            if (!results.isNullOrEmpty()) {
-                commandInput.setText(results[0])
-                appendLog("Voice transcript: ${results[0]}")
-            }
+        if (offlineSpeech.isListening) {
+            offlineSpeech.stop()
+            requestRunning = false
+            appendLog("Offline speech recognition stopped.")
+            return
+        }
+        try {
+            requestRunning = true
+            offlineSpeech.start()
+            appendLog("Listening with offline Vosk model… Tap Speak to stop.")
+        } catch (error: Exception) {
+            requestRunning = false
+            appendLog("Offline speech failed: ${error.message}")
         }
     }
 
@@ -421,6 +452,12 @@ class MainActivity : Activity() {
     }
 
     private fun cancelCurrentRequest() {
+        if (::offlineSpeech.isInitialized && offlineSpeech.isListening) {
+            offlineSpeech.stop()
+            requestRunning = false
+            appendLog("Offline speech recognition stopped.")
+            return
+        }
         if (!requestRunning) {
             appendLog("There is no active tool request to cancel.")
             return
@@ -454,7 +491,19 @@ class MainActivity : Activity() {
     }
 
     private fun speakResult(value: String) {
-        if (ttsReady) tts.speak(value, TextToSpeech.QUEUE_FLUSH, null, "skydive_status")
+        if (!::piperTts.isInitialized || !piperTts.isReady) {
+            appendLog("Offline Piper TTS is still loading.")
+            return
+        }
+        val text = if (value.length > 350) value.substring(0, 350) else value
+        audioExecutor.execute {
+            try {
+                val clip = piperTts.synthesize(text)
+                audioPlayer.play(clip.sampleRate, clip.samples)
+            } catch (error: Exception) {
+                runOnUiThread { appendLog("Offline speech synthesis failed: ${error.message}") }
+            }
+        }
     }
 
     private fun text(value: String, size: Int, color: Int): TextView {
@@ -503,8 +552,11 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        if (::tts.isInitialized) tts.shutdown()
+        if (::offlineSpeech.isInitialized) offlineSpeech.shutdown()
+        if (::piperTts.isInitialized) piperTts.release()
+        if (::audioPlayer.isInitialized) audioPlayer.stop()
         if (::teacherCache.isInitialized) teacherCache.close()
+        audioExecutor.shutdownNow()
         executor.shutdownNow()
         super.onDestroy()
     }
