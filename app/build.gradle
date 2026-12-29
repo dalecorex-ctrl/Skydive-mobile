@@ -86,6 +86,14 @@ tasks.register("downloadAudioModels") {
             }
         }
 
+        def espeakDir = new File(piperTarget, "espeak-ng-data")
+        def englishData = ["en_dict", "phondata", "phondata-manifest", "phonindex", "phontab", "intonations"] as Set
+        espeakDir.eachFile { file ->
+            if (file.isFile() && !(file.name in englishData)) {
+                file.delete()
+            }
+        }
+
         def voskArchive = new File(downloads, "vosk-android-demo.zip")
         if (!voskArchive.exists()) {
             voskArchive.withOutputStream { out ->

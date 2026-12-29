@@ -6,7 +6,7 @@ The Android app includes local text-to-speech and speech-to-text models. Audio d
 
 - Runtime: sherpa-onnx Android AAR, stored at `app/libs/sherpa-onnx-1.13.2.aar`.
 - Voice: `vits-piper-en_US-lessac-low-int8`, an English US Piper VITS model.
-- The Gradle `downloadAudioModels` task downloads the voice bundle and packages it under `piper/` in the APK assets.
+- The Gradle `downloadAudioModels` task downloads the voice bundle and packages it under `piper/` in the APK assets. Only English eSpeak data is retained; unused language dictionaries are removed during the build.
 - On first launch, `PiperTts` copies the model to private app storage and initializes the local engine. Generated audio is played with `AudioTrack`.
 
 ## Speech to text
