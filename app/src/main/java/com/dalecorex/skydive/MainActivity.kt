@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var serverIdInput: EditText
     private lateinit var toolsSpinner: Spinner
     private lateinit var statusText: TextView
+    private lateinit var progressBar: ProgressBar
     private lateinit var logText: TextView
     private lateinit var piperTts: PiperTts
     private lateinit var audioPlayer: AudioPlayer
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     commandInput.setText(text)
                     appendLog("Offline transcript: $text")
-                    requestRunning = false
+                    setRequestRunning(false)
                 }
             }
 
@@ -78,14 +80,14 @@ class MainActivity : Activity() {
             override fun onError(message: String) {
                 runOnUiThread {
                     appendLog("Offline speech error: $message")
-                    requestRunning = false
+                    setRequestRunning(false)
                 }
             }
 
             override fun onTimeout() {
                 runOnUiThread {
                     appendLog("Offline speech recognition timed out.")
-                    requestRunning = false
+                    setRequestRunning(false)
                 }
             }
         })
@@ -148,6 +150,10 @@ class MainActivity : Activity() {
         statusRow.orientation = LinearLayout.HORIZONTAL
         statusRow.gravity = Gravity.CENTER
         statusRow.addView(statusText)
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleSmall)
+        progressBar.layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) }
+        progressBar.visibility = View.GONE
+        statusRow.addView(progressBar)
         page.addView(statusRow)
         page.addView(space(20))
 
@@ -333,7 +339,11 @@ class MainActivity : Activity() {
             appendLog("No suitable offline answer is cached. Connect the teacher backend to generate and save this answer for future offline use.")
             return
         }
-        requestRunning = true
+        if (requestRunning) {
+            appendLog("A request is already running. Wait for it to finish or cancel it.")
+            return
+        }
+        setRequestRunning(true)
         appendLog("No offline match. Asking teacher model online; answer will be saved locally if eligible…")
         executor.execute {
             try {
@@ -343,13 +353,13 @@ class MainActivity : Activity() {
                 if (answer.isEmpty()) throw Exception("Teacher backend returned an empty answer.")
                 val saved = teacherCache.save(question, answer, model)
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("TEACHER MODEL ANSWER\n$answer" + if (saved) "\n\nSaved to this device for offline retrieval." else "\n\nNot saved: the question or answer may contain sensitive information or exceed cache limits.")
                     speakResult(if (answer.length > 350) answer.substring(0, 350) else answer)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("Teacher model unavailable and no offline match exists: ${error.message}")
                 }
             }
@@ -379,14 +389,18 @@ class MainActivity : Activity() {
             return
         }
         getPreferences(MODE_PRIVATE).edit().putString("backend_url", backendUrl).putString("backend_server_id", serverId).apply()
-        requestRunning = true
+        if (requestRunning) {
+            appendLog("A request is already running. Wait for it to finish or cancel it.")
+            return
+        }
+        setRequestRunning(true)
         appendLog("Sending instruction to SKYDALE AI planner…")
         executor.execute {
             try {
                 val client = AgentBackendClient(backendUrl, token)
                 val plan = client.plan(serverId, instruction)
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     if (!"approval_required".equals(plan.optString("type"))) {
                         val message = plan.optString("message", "No action proposed.")
                         appendLog("Planner: $message")
@@ -406,7 +420,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("AI planning failed: ${error.message}")
                 }
             }
@@ -414,7 +428,11 @@ class MainActivity : Activity() {
     }
 
     private fun executeAiPlan(backendUrl: String, token: String, serverId: String, toolName: String, args: JSONObject, approvalToken: String) {
-        requestRunning = true
+        if (requestRunning) {
+            appendLog("A request is already running. Wait for it to finish or cancel it.")
+            return
+        }
+        setRequestRunning(true)
         TaskHistory.add(this, toolName, "RUNNING", "AI-proposed action approved by user")
         appendLog("Executing approved AI plan: $toolName")
         executor.execute {
@@ -433,14 +451,14 @@ class MainActivity : Activity() {
                 if (status != "completed") throw Exception("Task did not complete: $status")
                 TaskHistory.add(this, toolName, "COMPLETED", "Backend reported tool completion")
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("AI tool result:\n${task.optJSONObject("result")}")
                     speakResult("Approved action completed.")
                 }
             } catch (error: Exception) {
                 TaskHistory.add(this, toolName, "FAILED", error.message)
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("AI tool execution failed: ${error.message}")
                 }
             }
@@ -453,7 +471,7 @@ class MainActivity : Activity() {
             val task = client.task(taskId)
             val status = task.optString("status")
             if (status == "completed" || status == "failed" || status == "interrupted") return task
-            Thread.sleep(1000)
+            Thread.sleep(500)
         }
         throw Exception("Timed out waiting for task $taskId")
     }
@@ -464,6 +482,11 @@ class MainActivity : Activity() {
             setStatus("Enter an MCP endpoint.", false)
             return
         }
+        if (requestRunning) {
+            appendLog("A request is already running. Wait for it to finish or cancel it.")
+            return
+        }
+        setRequestRunning(true)
         getPreferences(MODE_PRIVATE).edit().putString("mcp_endpoint", url).apply()
         setStatus("Connecting…", false)
         executor.execute {
@@ -471,6 +494,7 @@ class MainActivity : Activity() {
                 val server = mcp.connect(url)
                 val tools = mcp.listTools()
                 runOnUiThread {
+                    setRequestRunning(false)
                     availableTools.clear()
                     val names = ArrayList<String>()
                     for (i in 0 until tools.length()) {
@@ -488,6 +512,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    setRequestRunning(false)
                     setStatus("● CONNECTION FAILED", false)
                     appendLog("Connection error: ${error.message}")
                 }
@@ -506,16 +531,20 @@ class MainActivity : Activity() {
         }
         if (offlineSpeech.isListening) {
             offlineSpeech.stop()
-            requestRunning = false
+            setRequestRunning(false)
             appendLog("Offline speech recognition stopped.")
             return
         }
+        if (requestRunning) {
+            appendLog("Wait for the current request to finish before starting speech.")
+            return
+        }
         try {
-            requestRunning = true
+            setRequestRunning(true)
             offlineSpeech.start()
             appendLog("Listening with offline Vosk model… Tap Speak to stop.")
         } catch (error: Exception) {
-            requestRunning = false
+            setRequestRunning(false)
             appendLog("Offline speech failed: ${error.message}")
         }
     }
@@ -550,7 +579,11 @@ class MainActivity : Activity() {
 
     private fun runTool(name: String, args: JSONObject) {
         cancelRequested = false
-        requestRunning = true
+        if (requestRunning) {
+            appendLog("A request is already running. Wait for it to finish or cancel it.")
+            return
+        }
+        setRequestRunning(true)
         activeToolName = name
         TaskHistory.add(this, name, "RUNNING", "Approved by user")
         appendLog("Running approved tool: $name")
@@ -559,7 +592,7 @@ class MainActivity : Activity() {
                 val result = mcp.callTool(name, args)
                 TaskHistory.add(this, name, "COMPLETED", "Tool returned successfully")
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog("Tool result ($name):\n$result")
                     speakResult("Tool completed: $name")
                 }
@@ -568,12 +601,12 @@ class MainActivity : Activity() {
                 TaskHistory.add(this, name, if (cancelled) "CANCELLED" else "FAILED",
                     if (cancelled) "Client request interrupted; remote server work may continue." else error.message)
                 runOnUiThread {
-                    requestRunning = false
+                    setRequestRunning(false)
                     appendLog((if (cancelled) "Cancellation requested for " else "Tool failed: ") + name +
                             (error.message?.let { " — $it" } ?: ""))
                 }
             } finally {
-                requestRunning = false
+                setRequestRunning(false)
                 activeToolName = ""
             }
         }
@@ -582,7 +615,7 @@ class MainActivity : Activity() {
     private fun cancelCurrentRequest() {
         if (::offlineSpeech.isInitialized && offlineSpeech.isListening) {
             offlineSpeech.stop()
-            requestRunning = false
+            setRequestRunning(false)
             appendLog("Offline speech recognition stopped.")
             return
         }
@@ -630,6 +663,13 @@ class MainActivity : Activity() {
                     ".\nOffline Piper TTS and Vosk speech recognition.")
             .setPositiveButton("Close", null)
             .show()
+    }
+
+    private fun setRequestRunning(value: Boolean) {
+        requestRunning = value
+        if (::progressBar.isInitialized) {
+            runOnUiThread { progressBar.visibility = if (value) View.VISIBLE else View.GONE }
+        }
     }
 
     private fun setStatus(value: String, connected: Boolean) {
