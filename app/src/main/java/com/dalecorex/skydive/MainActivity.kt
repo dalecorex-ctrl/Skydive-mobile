@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -12,6 +13,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -98,86 +100,212 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.rgb(246, 246, 244))
+
+        val topBar = LinearLayout(this)
+        topBar.orientation = LinearLayout.HORIZONTAL
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setPadding(dp(16), dp(12), dp(16), dp(8))
+
+        val menu = text("≡", 20, Color.rgb(23, 23, 23))
+        menu.gravity = Gravity.CENTER
+        menu.background = rounded(Color.rgb(239, 239, 236), dp(999))
+        menu.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        menu.contentDescription = "Menu"
+        menu.setOnClickListener { showMenu() }
+        topBar.addView(menu)
+
+        val title = text("Skydale", 20, Color.rgb(23, 23, 23))
+        title.setTypeface(null, 1)
+        title.gravity = Gravity.CENTER
+        title.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        topBar.addView(title)
+
+        val avatar = text("S", 16, Color.WHITE)
+        avatar.setTypeface(null, 1)
+        avatar.gravity = Gravity.CENTER
+        avatar.background = rounded(Color.rgb(242, 103, 34), dp(999))
+        avatar.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        avatar.contentDescription = "About Skydale"
+        avatar.setOnClickListener { showAbout() }
+        topBar.addView(avatar)
+        root.addView(topBar)
+
         val scroll = ScrollView(this)
-        scroll.setBackgroundColor(Color.rgb(11, 16, 32))
+        scroll.setBackgroundColor(Color.rgb(246, 246, 244))
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         val page = LinearLayout(this)
         page.orientation = LinearLayout.VERTICAL
-        page.setPadding(dp(20), dp(24), dp(20), dp(32))
+        page.setPadding(dp(20), dp(8), dp(20), dp(24))
         scroll.addView(page)
 
-        val brand = text("SKYDALE", 28, Color.WHITE)
-        brand.setTypeface(null, 1)
-        page.addView(brand)
-        page.addView(text("VOICE CONTROL • MCP TOOL ACCESS", 11, Color.rgb(34, 211, 238)))
-        page.addView(space(18))
-        statusText = text("● DISCONNECTED", 14, Color.rgb(251, 191, 36))
-        page.addView(statusText)
-        page.addView(label("MCP SERVER ENDPOINT"))
-        endpointInput = edit("https://your-mcp-server.example/mcp")
-        page.addView(endpointInput)
-        val connect = button("CONNECT & DISCOVER TOOLS")
-        page.addView(connect)
-        connect.setOnClickListener { connectMcp() }
-
+        statusText = text("● DISCONNECTED", 12, Color.rgb(163, 163, 163))
+        statusText.background = rounded(Color.rgb(17, 17, 17), dp(999))
+        statusText.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val statusRow = LinearLayout(this)
+        statusRow.orientation = LinearLayout.HORIZONTAL
+        statusRow.gravity = Gravity.CENTER
+        statusRow.addView(statusText)
+        page.addView(statusRow)
         page.addView(space(20))
-        page.addView(label("VOICE COMMAND"))
-        commandInput = edit("Tap Speak and dictate an instruction.")
-        commandInput.setMinLines(2)
-        page.addView(commandInput)
-        val speak = button("🎙  SPEAK")
-        page.addView(speak)
-        speak.setOnClickListener { startSpeech() }
 
-        page.addView(space(18))
-        page.addView(label("SKYDALE AI BACKEND"))
+        val logo = text("S", 28, Color.WHITE)
+        logo.setTypeface(null, 1)
+        logo.gravity = Gravity.CENTER
+        logo.background = rounded(Color.rgb(242, 103, 34), dp(18))
+        logo.layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+        val logoRow = LinearLayout(this)
+        logoRow.orientation = LinearLayout.HORIZONTAL
+        logoRow.gravity = Gravity.CENTER
+        logoRow.addView(logo)
+        page.addView(logoRow)
+        page.addView(space(16))
+
+        val hero = text("Voice control in", 24, Color.rgb(23, 23, 23))
+        hero.setTypeface(null, 1)
+        hero.gravity = Gravity.CENTER
+        page.addView(hero)
+        page.addView(space(12))
+
+        val projectChip = text("  Skydale  ", 14, Color.rgb(112, 112, 108))
+        projectChip.background = rounded(Color.rgb(239, 239, 236), dp(999))
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        chipRow.gravity = Gravity.CENTER
+        chipRow.addView(projectChip)
+        page.addView(chipRow)
+        page.addView(space(10))
+
+        val offlineChip = text("● Offline ready", 12, Color.rgb(242, 103, 34))
+        offlineChip.background = rounded(Color.rgb(239, 239, 236), dp(999))
+        offlineChip.setPadding(dp(12), dp(6), dp(12), dp(6))
+        val offlineRow = LinearLayout(this)
+        offlineRow.orientation = LinearLayout.HORIZONTAL
+        offlineRow.gravity = Gravity.CENTER
+        offlineRow.addView(offlineChip)
+        page.addView(offlineRow)
+        page.addView(space(24))
+
+        page.addView(sectionTitle("Connection"))
+        val connectionCard = card()
+        connectionCard.addView(label("MCP server endpoint"))
+        endpointInput = edit("https://your-mcp-server.example/mcp")
+        connectionCard.addView(endpointInput)
+        val connect = button("Connect & discover tools")
+        connectionCard.addView(connect)
+        connect.setOnClickListener { connectMcp() }
+        page.addView(connectionCard)
+
+        page.addView(sectionTitle("AI backend"))
+        val backendCard = card()
+        backendCard.addView(label("Backend URL"))
         backendUrlInput = edit("https://your-skydive-backend.example")
-        page.addView(backendUrlInput)
+        backendCard.addView(backendUrlInput)
+        backendCard.addView(label("Server ID"))
         serverIdInput = edit("MCP server ID configured on backend")
-        page.addView(serverIdInput)
+        backendCard.addView(serverIdInput)
+        backendCard.addView(label("Backend API token"))
         backendTokenInput = edit("Backend API token (not saved)")
         backendTokenInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        page.addView(backendTokenInput)
-        val plan = button("PLAN COMMAND WITH AI")
-        page.addView(plan)
+        backendCard.addView(backendTokenInput)
+        val plan = button("Plan command with AI")
+        backendCard.addView(plan)
         plan.setOnClickListener { planWithAi() }
-        val askTeacher = button("ASK SKYDALE — OFFLINE CACHE FIRST")
-        page.addView(askTeacher)
+        val askTeacher = button("Ask Skydale — offline cache first", false)
+        backendCard.addView(askTeacher)
         askTeacher.setOnClickListener { askTeacherOfflineFirst() }
-        val cacheButton = button("VIEW / CLEAR OFFLINE ANSWER CACHE")
-        page.addView(cacheButton)
+        val cacheButton = button("View / clear offline answer cache", false)
+        backendCard.addView(cacheButton)
         cacheButton.setOnClickListener { showTeacherCache() }
+        page.addView(backendCard)
 
-        page.addView(space(18))
-        page.addView(label("DISCOVERED MCP TOOL"))
+        page.addView(sectionTitle("MCP tools"))
+        val toolsCard = card()
         toolsSpinner = Spinner(this)
         toolsSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             arrayOf("Connect to an MCP server first"))
-        page.addView(toolsSpinner)
-        page.addView(label("TOOL ARGUMENTS (JSON)"))
+        toolsCard.addView(toolsSpinner)
+        toolsCard.addView(label("Tool arguments (JSON)"))
         argumentsInput = edit("{}")
+        argumentsInput.setSingleLine(false)
         argumentsInput.setMinLines(4)
         argumentsInput.gravity = Gravity.TOP
-        page.addView(argumentsInput)
-        val execute = button("REVIEW & RUN TOOL")
-        page.addView(execute)
+        toolsCard.addView(argumentsInput)
+        val execute = button("Review & run tool")
+        toolsCard.addView(execute)
         execute.setOnClickListener { confirmAndRun() }
-        val cancel = button("CANCEL CURRENT TOOL REQUEST")
-        page.addView(cancel)
+        val cancel = button("Cancel current tool request", false)
+        toolsCard.addView(cancel)
         cancel.setOnClickListener { cancelCurrentRequest() }
-        val history = button("VIEW SAVED TASK HISTORY")
-        page.addView(history)
+        val history = button("View saved task history", false)
+        toolsCard.addView(history)
         history.setOnClickListener { showHistory() }
+        page.addView(toolsCard)
 
-        page.addView(space(20))
-        page.addView(label("ACTIVITY"))
-        logText = text("", 13, Color.rgb(203, 213, 225))
+        page.addView(sectionTitle("Activity"))
+        val activityCard = card()
+        logText = text("", 13, Color.rgb(23, 23, 23))
         logText.setPadding(dp(12), dp(12), dp(12), dp(12))
-        logText.setBackgroundColor(Color.rgb(22, 30, 51))
-        page.addView(logText)
-        page.addView(space(16))
+        logText.background = rounded(Color.rgb(246, 246, 244), dp(14))
+        activityCard.addView(logText)
+        page.addView(activityCard)
         page.addView(text("Safety: AI planning proposes one action. Review the exact tool and arguments before approval. Backend API token is kept in memory only. Remote computer control requires a separately paired worker.",
-            12, Color.rgb(148, 163, 184)))
-        setContentView(scroll)
+            12, Color.rgb(138, 138, 133)).apply { setPadding(dp(4), dp(12), dp(4), dp(8)) })
+
+        root.addView(scroll)
+
+        val bottomWrap = LinearLayout(this)
+        bottomWrap.orientation = LinearLayout.VERTICAL
+        bottomWrap.setPadding(dp(16), dp(8), dp(16), dp(16))
+        bottomWrap.setBackgroundColor(Color.rgb(246, 246, 244))
+        val bottomCard = LinearLayout(this)
+        bottomCard.orientation = LinearLayout.HORIZONTAL
+        bottomCard.gravity = Gravity.CENTER_VERTICAL
+        bottomCard.setPadding(dp(8), dp(8), dp(8), dp(8))
+        bottomCard.background = rounded(Color.WHITE, dp(28), Color.rgb(232, 232, 228))
+        bottomCard.elevation = dp(8).toFloat()
+
+        val plus = text("+", 24, Color.rgb(23, 23, 23))
+        plus.gravity = Gravity.CENTER
+        plus.background = rounded(Color.rgb(239, 239, 236), dp(999))
+        plus.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        plus.contentDescription = "Task history"
+        plus.setOnClickListener { showHistory() }
+        bottomCard.addView(plus)
+
+        commandInput = edit("Ask Skydale…")
+        commandInput.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+            leftMargin = dp(8)
+            rightMargin = dp(8)
+        }
+        bottomCard.addView(commandInput)
+
+        val voiceLabel = text("Voice ▾", 12, Color.rgb(112, 112, 108))
+        voiceLabel.gravity = Gravity.CENTER
+        voiceLabel.setPadding(dp(4), 0, dp(4), 0)
+        voiceLabel.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Offline voice")
+                .setMessage("Piper en_US-lessac-low with Vosk English speech recognition.")
+                .setPositiveButton("Close", null)
+                .show()
+        }
+        bottomCard.addView(voiceLabel)
+
+        val mic = ImageButton(this)
+        mic.setImageResource(R.drawable.ic_mic)
+        mic.background = rounded(Color.rgb(17, 17, 17), dp(999))
+        mic.setPadding(dp(12), dp(12), dp(12), dp(12))
+        mic.contentDescription = "Speak"
+        mic.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        mic.setOnClickListener { startSpeech() }
+        bottomCard.addView(mic)
+
+        bottomWrap.addView(bottomCard)
+        root.addView(bottomWrap)
+        setContentView(root)
     }
 
     private fun askTeacherOfflineFirst() {
@@ -479,9 +607,34 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showMenu() {
+        val items = arrayOf("Task history", "Offline answer cache", "Cancel current request", "About Skydale")
+        AlertDialog.Builder(this)
+            .setTitle("Skydale")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showHistory()
+                    1 -> showTeacherCache()
+                    2 -> cancelCurrentRequest()
+                    3 -> showAbout()
+                }
+            }
+            .show()
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("Skydale")
+            .setMessage("Voice control and MCP tools.\n\nNative core: " +
+                    (if (NativeCore.isNativeAvailable()) "loaded" else "Kotlin fallback") +
+                    ".\nOffline Piper TTS and Vosk speech recognition.")
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
     private fun setStatus(value: String, connected: Boolean) {
         statusText.text = value
-        statusText.setTextColor(if (connected) Color.rgb(52, 211, 153) else Color.rgb(251, 191, 36))
+        statusText.setTextColor(if (connected) Color.rgb(242, 103, 34) else Color.rgb(163, 163, 163))
     }
 
     private fun appendLog(value: String) {
@@ -514,30 +667,57 @@ class MainActivity : Activity() {
         return view
     }
 
+    private fun sectionTitle(value: String): TextView {
+        val view = text(value, 16, Color.rgb(23, 23, 23))
+        view.setTypeface(null, 1)
+        view.setPadding(0, dp(16), 0, dp(4))
+        return view
+    }
+
+    private fun card(): LinearLayout {
+        val view = LinearLayout(this)
+        view.orientation = LinearLayout.VERTICAL
+        view.setPadding(dp(16), dp(16), dp(16), dp(16))
+        view.background = rounded(Color.WHITE, dp(20), Color.rgb(232, 232, 228))
+        view.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        return view
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawable {
+        val drawable = GradientDrawable()
+        drawable.shape = GradientDrawable.RECTANGLE
+        drawable.cornerRadius = radius.toFloat()
+        drawable.setColor(color)
+        if (stroke != null) drawable.setStroke(dp(1), stroke)
+        return drawable
+    }
+
     private fun label(value: String): TextView {
-        val view = text(value, 11, Color.rgb(148, 163, 184))
-        view.setPadding(0, dp(12), 0, dp(6))
+        val view = text(value, 12, Color.rgb(138, 138, 133))
+        view.setPadding(0, dp(8), 0, dp(6))
         return view
     }
 
     private fun edit(hint: String): EditText {
         val view = EditText(this)
-        view.setSingleLine(false)
+        view.setSingleLine(true)
         view.textSize = 14f
-        view.setTextColor(Color.WHITE)
-        view.setHintTextColor(Color.rgb(100, 116, 139))
+        view.setTextColor(Color.rgb(23, 23, 23))
+        view.setHintTextColor(Color.rgb(163, 163, 163))
         view.hint = hint
-        view.setPadding(dp(12), dp(10), dp(12), dp(10))
-        view.setBackgroundColor(Color.rgb(30, 41, 59))
+        view.setPadding(dp(14), dp(12), dp(14), dp(12))
+        view.background = rounded(Color.rgb(246, 246, 244), dp(14))
         return view
     }
 
-    private fun button(value: String): Button {
+    private fun button(value: String, primary: Boolean = true): Button {
         val button = Button(this)
         button.text = value
-        button.setTextColor(Color.WHITE)
-        button.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(109, 40, 217))
-        val params = LinearLayout.LayoutParams(-1, dp(52))
+        button.setAllCaps(false)
+        button.setTextColor(if (primary) Color.WHITE else Color.rgb(23, 23, 23))
+        button.background = rounded(if (primary) Color.rgb(242, 103, 34) else Color.rgb(239, 239, 236), dp(14))
+        button.setPadding(dp(16), dp(12), dp(16), dp(12))
+        val params = LinearLayout.LayoutParams(-1, dp(48))
         params.topMargin = dp(8)
         button.layoutParams = params
         return button
